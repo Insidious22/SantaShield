@@ -323,6 +323,14 @@
             ></a>
           </nav>
           <div class="account">
+            <a
+              href="#integridad"
+              id="status-pill"
+              class="status-pill"
+              aria-live="polite"
+              ><span class="dot" aria-hidden="true"></span
+              ><span id="status-text">Verificando…</span></a
+            >
             <div class="avatar" id="avatar"></div>
             <div class="identity">
               <b id="username"></b><small id="role"></small>
@@ -376,12 +384,30 @@
             class="stats"
             aria-label="Filtrar solicitudes por estado"
           ></section>
+          <section
+            id="integrity-board"
+            class="board"
+            aria-label="Estado de integridad"
+            hidden
+          ></section>
+          <section
+            id="dispatch-board"
+            class="board"
+            aria-label="Resumen del despacho"
+            hidden
+          ></section>
           <section id="report" aria-live="polite" hidden></section>
           <section class="panel">
             <div id="toolbar"></div>
             <div id="listing"></div>
             <div id="pages" class="pages"></div>
           </section>
+          <section
+            id="history"
+            class="panel history"
+            aria-label="Historial de incidentes"
+            hidden
+          ></section>
         </div>
       </main>
       <footer class="wrap">
@@ -389,9 +415,21 @@
       </footer>
     </div>
     <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+    <div
+      class="batch-bar"
+      id="batch-bar"
+      role="region"
+      aria-label="Lote seleccionado"
+      hidden
+    ></div>
     <div class="toast" id="toast" role="status" hidden></div>
     <div id="busy" role="status" hidden>
-      <span class="spinner"></span><span id="progress"></span>
+      <div class="busy-card">
+        <div class="busy-line">
+          <span class="spinner"></span><span id="progress"></span>
+        </div>
+        <div class="bar" id="busy-bar" hidden><span></span></div>
+      </div>
     </div>
   </body>
 </html>

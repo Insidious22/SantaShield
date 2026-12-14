@@ -80,7 +80,7 @@ const labels = {
 };
 const incident = {
   modified: "Modificado",
-  missing: "Ausente",
+  missing: "Eliminado",
   unexpected: "Sin referencia",
 };
 const titles = {
@@ -90,18 +90,107 @@ const titles = {
 };
 const trial = ["NAV-0001", "NAV-0013", "NAV-0014"];
 const pageSize = 10;
-let session, section, audit, byId, issues, data, stamp, toastTimer;
+const batchLimit = 20;
+const typeOrder = { modified: 0, missing: 1, unexpected: 2 };
+const groupTitles = {
+  modified: "Modificados",
+  missing: "Eliminados",
+  unexpected: "Sin referencia",
+};
+let session, section, audit, byId, issues, data, stamp, toastTimer, checkedIn;
 let locked = false;
 const chosen = new Set();
-const filter = { page: 1, state: "", country: "", search: "" };
+const filter = { page: 1, state: "", country: "", search: "", check: "" };
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const ease = "cubic-bezier(0.23, 1, 0.32, 1)";
 
-function notify(text) {
+// El historial vive en este navegador: sirve como evidencia de la demostración,
+// no como registro de auditoría del servidor.
+const store = {
+  get(key, fallback) {
+    try {
+      return JSON.parse(localStorage.getItem(key)) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  },
+  set(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      /* Navegación privada o almacenamiento lleno: se omite el historial. */
+    }
+  },
+};
+const historyKey = "santashield.historial";
+const signatureKey = "santashield.firma";
+const kindLabels = {
+  detected: "Incidente detectado",
+  simulated: "Sabotaje simulado",
+  recovered: "Registros recuperados",
+  reset: "Lote de ensayo reiniciado",
+  dispatched: "Lote despachado",
+};
+function remember(kind, text) {
+  const list = store.get(historyKey, []);
+  list.unshift({ at: new Date().toISOString(), kind, text });
+  store.set(historyKey, list.slice(0, 30));
+}
+function breakdown(list) {
+  const count = (type) => list.filter((issue) => issue.type === type).length;
+  return [
+    [count("modified"), "modificado"],
+    [count("missing"), "eliminado"],
+    [count("unexpected"), "sin referencia", "sin referencia"],
+  ]
+    .filter(([n]) => n)
+    .map(([n, one, many]) => countLabel(n, one, many))
+    .join(" · ");
+}
+
+// Las cifras cuentan desde su valor anterior solo cuando cambian.
+const shownValues = new Map();
+function countUp(root) {
+  root.querySelectorAll("[data-count]").forEach((node) => {
+    const to = Number(node.dataset.count);
+    const from = shownValues.get(node.dataset.key) ?? 0;
+    shownValues.set(node.dataset.key, to);
+    if (from === to || calm.matches) {
+      node.textContent = number(to);
+      return;
+    }
+    const begin = performance.now();
+    const tick = (now) => {
+      const t = Math.min(1, (now - begin) / 700);
+      node.textContent = number(Math.round(from + (to - from) * (1 - (1 - t) ** 3)));
+      if (t < 1) requestAnimationFrame(tick);
+    };
+    node.textContent = number(from);
+    requestAnimationFrame(tick);
+  });
+}
+const counter = (key, value) =>
+  `<span data-count="${value}" data-key="${key}">${number(value)}</span>`;
+
+function notify(text, tone = "ok") {
   clearTimeout(toastTimer);
-  $("toast").textContent = text;
-  $("toast").hidden = false;
+  const toast = $("toast");
+  toast.className = "toast " + tone;
+  toast.innerHTML = icon(tone === "ok" ? "check" : "alarm") + escape(text);
+  toast.hidden = false;
   toastTimer = setTimeout(() => {
-    $("toast").hidden = true;
+    toast.classList.add("leaving");
+    toastTimer = setTimeout(() => {
+      toast.hidden = true;
+    }, 200);
   }, 4500);
+}
+function setProgress(text, fraction) {
+  $("progress").textContent = text;
+  const bar = $("busy-bar");
+  bar.hidden = fraction === undefined;
+  if (fraction !== undefined)
+    bar.firstElementChild.style.width = Math.round(fraction * 100) + "%";
 }
 
 // Tras cualquier escritura se consultan ambas tablas de nuevo. Si falla la
@@ -109,7 +198,7 @@ function notify(text) {
 async function run(text, operation) {
   if (locked) return;
   locked = true;
-  $("progress").textContent = text;
+  setProgress(text);
   $("busy").hidden = false;
   $("warning").hidden = true;
   $("app").inert = true;
@@ -141,38 +230,70 @@ async function run(text, operation) {
   }
 }
 
+const clock = (date) =>
+  date.toLocaleTimeString("es-EC", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+
 async function load() {
+  const began = performance.now();
   const [rows, review] = await Promise.all([
     api("/orders"),
     api("/audit"),
   ]).catch((error) => {
     $("work").hidden = true;
     $("health").textContent = "Verificación pendiente";
+    $("status-pill").className = "status-pill";
+    $("status-text").textContent = "Sin verificar";
     audit = null;
     throw error;
   });
+  checkedIn = Math.round(performance.now() - began);
   audit = review;
   data = rows.orders;
   byId = new Map(data.map((row) => [row.id_solicitud, row]));
   issues = new Map(audit.issues.map((issue) => [issue.id, issue]));
-  stamp = new Date().toLocaleTimeString("es-EC", {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  });
+  stamp = clock(new Date());
   const count = issues.size;
   $("issue-count").hidden = !count;
   $("issue-count").textContent = number(count);
+  $("status-pill").className = "status-pill " + (count ? "alert" : "ok");
+  $("status-text").textContent = count
+    ? countLabel(count, "diferencia")
+    : "Datos íntegros";
+  $("status-pill").title = count
+    ? breakdown(audit.issues) + " · Ver integridad"
+    : "Verificado a las " + stamp;
   $("health").classList.toggle("alert", !!count);
-  const label = count
-    ? number(count) + (count === 1 ? " diferencia" : " diferencias")
-    : "Sin diferencias";
-  $("health").innerHTML =
-    icon(count ? "alarm" : "shield") + label + " · Verificado a las " + stamp;
+  $("health").innerHTML = icon("clock") + "Verificado a las " + stamp;
+  trackIncidents();
   $("work").hidden = false;
   chosen.clear();
   render();
+}
+
+// Registra en el historial las diferencias que no estaban en la verificación anterior.
+function trackIncidents() {
+  const keys = audit.issues.map((issue) => issue.type + ":" + issue.id);
+  const before = new Set(store.get(signatureKey, []));
+  const fresh = audit.issues.filter(
+    (issue) => !before.has(issue.type + ":" + issue.id),
+  );
+  if (fresh.length)
+    remember(
+      "detected",
+      breakdown(fresh) +
+        " · " +
+        fresh
+          .slice(0, 6)
+          .map((issue) => issue.id)
+          .join(", ") +
+        (fresh.length > 6 ? "…" : ""),
+    );
+  store.set(signatureKey, keys);
 }
 
 function setupSection() {
@@ -184,14 +305,20 @@ function setupSection() {
     else link.removeAttribute("aria-current");
   });
   $("heading").textContent = titles[section];
+  // El banner grande solo acompaña a Solicitudes; el resto usa una cabecera compacta.
+  $("desk").classList.toggle("compact", section !== "solicitudes");
   document.title = titles[section] + " · SantaShield";
   $("report").hidden = true;
-  Object.assign(filter, { page: 1, state: "", country: "", search: "" });
+  Object.assign(filter, { page: 1, state: "", country: "", search: "", check: "" });
   chosen.clear();
 }
 
 function sectionRows() {
-  if (section === "integridad") return audit.issues;
+  if (section === "integridad")
+    return [...audit.issues].sort(
+      (a, b) =>
+        typeOrder[a.type] - typeOrder[b.type] || a.id.localeCompare(b.id),
+    );
   if (section === "despacho") {
     // Un registro borrado debe seguir en la lista de despacho.
     return audit.ready.map(
@@ -221,6 +348,25 @@ function selectable(row) {
     (section === "integridad" && session.admin && row.type !== "unexpected")
   );
 }
+// Motivo por el que un pedido listo quedaría retenido.
+function heldReason(issue) {
+  if (issue.type === "missing") return "Eliminado de la tabla operativa";
+  if (issue.type === "unexpected") return "Sin versión autorizada";
+  const names = issue.fields.map(fieldName);
+  return names.length
+    ? names.join(", ") + (names.length > 1 ? " alterados" : " alterado")
+    : "Diferencia con la referencia";
+}
+function checkFilter(rows) {
+  const bad = rows.filter((row) => issues.has(rowId(row))).length;
+  const chip = (id, label, n) =>
+    `<button type="button" data-action="check" data-id="${id}" aria-pressed="${filter.check === id}">${label}<span>${number(n)}</span></button>`;
+  return `<div class="segmented" role="group" aria-label="Filtrar por integridad">${
+    chip("", "Todos", rows.length) +
+    chip("ok", "Coinciden", rows.length - bad) +
+    chip("issue", "Se retendrán", bad)
+  }</div>`;
+}
 function render() {
   if (!audit) return;
   const orders = section === "solicitudes",
@@ -239,23 +385,27 @@ function render() {
           : data.length;
         return `<button class="metric" data-action="filter" data-id="${id}" aria-pressed="${filter.state === id}">
         <span class="tile ${kind}">${icon(symbol)}</span>
-        <span><small>${label}</small><strong>${number(count)}</strong></span></button>`;
+        <span><small>${label}</small><strong>${counter("metric-" + kind, count)}</strong></span></button>`;
       })
       .join("");
+    countUp($("stats"));
   }
+  renderBoard();
+  renderDispatchBoard();
+  renderHistory();
   let heading, buttons;
   if (orders) {
     heading = "<h2>Solicitudes</h2>";
     buttons = action("create", "Nueva solicitud", "plus", "primary");
   } else if (dispatch) {
-    heading = `<div><h2>Listos para envío · ${number(rows.length)}</h2>
-      <p>El lote se arma desde la referencia. Se retienen los pedidos con diferencias.</p></div>`;
+    heading = `<div><h2>Pedidos listos para envío</h2>
+      <p>Elige hasta ${batchLimit} pedidos. Cada uno se vuelve a comprobar contra la referencia al despachar.</p></div>`;
     buttons =
       action("trial", "Lote de ensayo", "star") +
       action("send", "Despachar", "truck", "primary");
   } else {
-    heading = `<div><h2>Verificación de registros</h2>
-      <p>${number(audit.matching)} de ${number(audit.expected)} coinciden con la referencia · ${number(audit.total)} en la tabla operativa</p></div>`;
+    heading = `<div><h2>Diferencias encontradas</h2>
+      <p>Valor autorizado en la referencia protegida frente al valor actual de la tabla operativa.</p></div>`;
     buttons = action("refresh", "Verificar", "refresh");
     if (session.admin)
       buttons +=
@@ -266,12 +416,157 @@ function render() {
   }
   const filters = `<div class="filters">
     <label class="search">${icon("search")}<input type="search" id="search" aria-label="Buscar solicitudes" placeholder="${orders || dispatch ? "Buscar por código, nombre o regalo" : "Buscar por código o tipo de incidente"}" value="${escape(filter.search)}"></label>
+    ${dispatch ? checkFilter(rows) : ""}
     ${orders || dispatch ? `<select id="country" aria-label="Filtrar por país">${options([["", "Todos los países"], ...countries.map((c) => [c, c])], filter.country)}</select>` : ""}
     ${rows.some(selectable) ? '<span class="group push" id="selection"></span>' : '<span class="subtle push" id="results"></span>'}
     </div>`;
   $("toolbar").innerHTML =
     `<div class="tools">${heading}<div class="group">${buttons}</div></div>${orders || rows.length ? filters : ""}${section === "integridad" && session.admin ? '<div class="group subtle">Lote de ensayo · ' + trial.join(" / ") + " " + action("reset", "Reiniciar lote de ensayo", "", "link") + "</div>" : ""}`;
   renderRows();
+}
+
+// Tablero de Integridad: estado del incidente, cifras de verificación y respaldo.
+function renderBoard() {
+  const board = $("integrity-board");
+  board.hidden = section !== "integridad";
+  if (board.hidden) return;
+  const list = audit.issues;
+  const count = (type) => list.filter((issue) => issue.type === type).length;
+  const recoverable = list.length - count("unexpected");
+  const ratio = audit.expected ? audit.matching / audit.expected : 1;
+  const state = list.length
+    ? `<div class="state alert">
+        <span class="state-icon">${icon("alarm")}</span>
+        <div class="state-copy"><small>Incidente detectado</small>
+          <h2>${countLabel(list.length, "registro afectado", "registros afectados")}</h2>
+          <p>${escape(breakdown(list))}. La referencia protegida conserva la última versión autorizada de cada pedido.</p></div>
+        ${
+          session.admin && recoverable
+            ? action("restore-all", "Restaurar " + number(recoverable), "shield", "primary")
+            : ""
+        }
+      </div>`
+    : `<div class="state ok">
+        <span class="state-icon">${icon("check")}</span>
+        <div class="state-copy"><small>Sistema íntegro</small>
+          <h2>${counter("state-ok", audit.matching)} / ${number(audit.expected)} coinciden</h2>
+          <p>Cada registro activo de la tabla operativa es idéntico a su versión autorizada en la referencia.</p></div>
+      </div>`;
+  const services = session.local
+    ? ["Ensayo local", "Lambda (mismos manejadores)", "DynamoDB en memoria ×2"]
+    : [
+        "Cognito",
+        "API Gateway",
+        "Lambda ×2",
+        "DynamoDB operativa",
+        "DynamoDB referencia",
+      ];
+  board.innerHTML = `${state}
+    <div class="cards">
+      <article class="card">
+        <small>Registros verificados</small>
+        <strong>${counter("card-match", audit.matching)}<span class="of"> / ${number(audit.expected)}</span></strong>
+        <div class="meter ${list.length ? "alert" : ""}" role="img" aria-label="${Math.floor(ratio * 1000) / 10} % coincide"><span style="width:${ratio * 100}%"></span></div>
+        <p>${number(audit.total)} en la tabla operativa</p>
+      </article>
+      <article class="card">
+        <small>Diferencias</small>
+        <strong class="${list.length ? "bad" : ""}">${counter("card-issues", list.length)}</strong>
+        <p>${countLabel(count("modified"), "modificada")} · ${countLabel(count("missing"), "eliminada")}${count("unexpected") ? " · " + countLabel(count("unexpected"), "sin referencia", "sin referencia") : ""}</p>
+      </article>
+      <article class="card">
+        <small>Última verificación</small>
+        <strong class="mono">${stamp}</strong>
+        <p>Comparación completa en ${number(checkedIn)} ms</p>
+      </article>
+      <article class="card">
+        <small>Punto de restauración</small>
+        <strong class="small">PITR activo</strong>
+        <p>DynamoDB guarda copias continuas de la referencia durante 35 días.</p>
+      </article>
+    </div>
+    <div class="services"><small>Respondieron en la última verificación</small>
+      ${services.map((name) => `<span class="service">${escape(name)}</span>`).join("")}
+    </div>`;
+  countUp(board);
+}
+
+// Tablero de Despacho: cómo funciona el despacho inteligente y qué saldría hoy.
+function renderDispatchBoard() {
+  const board = $("dispatch-board");
+  board.hidden = section !== "despacho";
+  if (board.hidden) return;
+  const ready = audit.ready;
+  const held = ready.filter((id) => issues.has(id));
+  const count = (state) =>
+    data.filter((row) => row.estado_entrega === state).length;
+  const step = (n, ico, title, text) =>
+    `<li><span class="step-n">${n}</span><span class="step-icon">${icon(ico)}</span><div><b>${title}</b><p>${text}</p></div></li>`;
+  board.innerHTML = `<ol class="flow" aria-label="Cómo funciona el despacho inteligente">
+      ${step(1, "list", "Seleccionar", `Hasta ${batchLimit} pedidos en estado Listo para envío, tomados de la referencia.`)}
+      ${step(2, "shield", "Verificar", "El servidor compara cada pedido con su versión autorizada antes de enviarlo.")}
+      ${step(3, "truck", "Enviar o retener", "Los pedidos íntegros salen. Los alterados o eliminados se quedan retenidos.")}
+    </ol>
+    <div class="cards">
+      <article class="card">
+        <small>Listos para envío</small>
+        <strong>${counter("ready-total", ready.length)}</strong>
+        <p>Según la referencia protegida</p>
+      </article>
+      <article class="card">
+        <small>Pasan la verificación</small>
+        <strong class="good">${counter("ready-ok", ready.length - held.length)}</strong>
+        <div class="meter ${held.length ? "alert" : ""}"><span style="width:${ready.length ? ((ready.length - held.length) / ready.length) * 100 : 100}%"></span></div>
+      </article>
+      <article class="card">
+        <small>Se retendrían</small>
+        <strong class="${held.length ? "bad" : ""}">${counter("ready-held", held.length)}</strong>
+        <p>${held.length ? escape(held.slice(0, 4).join(", ") + (held.length > 4 ? "…" : "")) : "Ningún pedido listo tiene diferencias"}</p>
+      </article>
+      <article class="card">
+        <small>Enviados · Entregados</small>
+        <strong>${counter("sent", count("Enviado"))}<span class="of"> · ${number(count("Entregado"))}</span></strong>
+        <p>Pedidos que ya salieron del taller</p>
+      </article>
+    </div>
+    ${
+      held.length
+        ? `<div class="notice alert">${icon("alarm")}<p><b>${countLabel(held.length, "pedido listo no coincide", "pedidos listos no coinciden")} con la referencia.</b> Si entran en un lote, quedarán retenidos y el resto saldrá con normalidad.</p>${action("inspect", "Ver en Integridad", "shield")}</div>`
+        : ""
+    }`;
+  countUp(board);
+}
+
+function renderHistory() {
+  const block = $("history");
+  const dispatch = section === "despacho";
+  block.hidden = !dispatch && section !== "integridad";
+  if (block.hidden) return;
+  const list = store
+    .get(historyKey, [])
+    .filter((entry) => !dispatch || entry.kind === "dispatched");
+  const when = (iso) => {
+    const date = new Date(iso);
+    return (
+      date.toLocaleDateString("es-EC", { day: "2-digit", month: "short" }) +
+      " · " +
+      clock(date)
+    );
+  };
+  block.innerHTML = `<div class="tools"><div><h2>${dispatch ? "Últimos despachos" : "Historial de incidentes"}</h2>
+      <p>${dispatch ? "Lotes confirmados desde este navegador: qué salió y qué se retuvo." : "Qué pasó, cuándo y cómo se resolvió. Se guarda en este navegador."}</p></div>
+      ${list.length && !dispatch ? action("clear-history", "Limpiar historial", "", "link") : ""}</div>
+    ${
+      list.length
+        ? `<ol class="timeline">${list
+            .map(
+              (entry) => `<li class="${escape(entry.kind)}"><span class="mark" aria-hidden="true"></span>
+              <div><div class="entry-head"><b>${escape(kindLabels[entry.kind] || entry.kind)}</b><time datetime="${escape(entry.at)}">${escape(when(entry.at))}</time></div>
+              <p>${escape(entry.text)}</p></div></li>`,
+            )
+            .join("")}</ol>`
+        : `<p class="history-empty">${dispatch ? "Todavía no se ha despachado ningún lote desde este navegador." : "Todavía no hay incidentes registrados. Usa Simular incidente para generar uno."}</p>`
+    }`;
 }
 
 function rowId(row) {
@@ -282,6 +577,8 @@ function currentRows() {
   const filtered = sectionRows().filter((row) => {
     if (filter.state && row.estado_entrega !== filter.state) return false;
     if (filter.country && row.pais !== filter.country) return false;
+    if (filter.check && issues.has(rowId(row)) !== (filter.check === "issue"))
+      return false;
     if (!query) return true;
     return normalize(
       [
@@ -299,7 +596,13 @@ function currentRows() {
     pages = Math.ceil(total / pageSize) || 1;
   filter.page = Math.max(1, Math.min(filter.page, pages));
   const start = (filter.page - 1) * pageSize;
-  return { rows: filtered.slice(start, start + pageSize), total, pages, start };
+  return {
+    rows: filtered.slice(start, start + pageSize),
+    filtered,
+    total,
+    pages,
+    start,
+  };
 }
 function pill(text, kind) {
   return `<span class="status ${kind}">${escape(text)}</span>`;
@@ -307,23 +610,48 @@ function pill(text, kind) {
 function checkCell(id, available = true) {
   return `<td class="check">${available ? `<input type="checkbox" data-id="${escape(id)}" aria-label="Seleccionar ${escape(id)}" ${chosen.has(id) ? "checked" : ""}>` : ""}</td>`;
 }
-function diffCell(row, key) {
-  const current = row[key];
-  const partial = row.type === "modified";
-  const entries = partial
-    ? row.fields
-    : ["nombre", "apellido", "regalo", "estado_entrega"];
-  const value = current
-    ? entries
-        .map(
-          (
-            field,
-          ) => `<div><small>${escape(Object.hasOwn(labels, field) ? labels[field] : field)}</small>
-    <b>${escape(current[field] ?? "Sin dato")}</b></div>`,
-        )
-        .join("")
+const display = (value) =>
+  value === undefined || value === null || value === ""
+    ? "Sin dato"
+    : String(value);
+const fieldName = (field) =>
+  Object.hasOwn(labels, field) ? labels[field] : field;
+const statusName = (value) =>
+  statuses.find(([name]) => name === value)?.[1] ?? value;
+function summary(row) {
+  return row
+    ? `${display(row.nombre)} ${display(row.apellido)} · ${display(row.regalo)} × ${display(row.cantidad)} · ${statusName(row.estado_entrega)}`
     : "Sin registro";
-  return `<td class="comparison" data-label="${key === "actual" ? "Operativa" : "Referencia"}"><div class="diff ${key === "actual" ? "bad" : "good"}">${value}</div></td>`;
+}
+function lines(values, tone = "") {
+  return values
+    .map(
+      (value) =>
+        `<div class="line ${tone}" title="${escape(value)}">${escape(value)}</div>`,
+    )
+    .join("");
+}
+// Cada campo cambiado ocupa una línea, alineada entre las tres columnas.
+function issueCells(row) {
+  let fields, before, after;
+  if (row.type === "modified") {
+    fields = row.fields.map(fieldName);
+    before = lines(row.fields.map((f) => display(row.expected?.[f])), "good");
+    after = lines(row.fields.map((f) => display(row.actual?.[f])), "bad");
+  } else {
+    fields = ["Registro completo"];
+    before =
+      row.type === "missing"
+        ? lines([summary(row.expected)], "good wrap")
+        : lines(["Sin versión autorizada"], "muted");
+    after =
+      row.type === "missing"
+        ? lines(["Eliminado de la tabla operativa"], "bad")
+        : lines([summary(row.actual)], "bad wrap");
+  }
+  return `<td class="lines" data-label="Campo">${lines(fields, "field")}</td>
+    <td class="lines" data-label="Valor original (referencia)">${before}</td>
+    <td class="lines" data-label="Valor actual (operativa)">${after}</td>`;
 }
 function renderRow(row) {
   const id = rowId(row),
@@ -331,18 +659,21 @@ function renderRow(row) {
   const code = `<td class="id">${escape(id)}</td>`;
   const open = `<tr class="${issue ? "problem" : chosen.has(id) ? "selected" : ""}">`;
   if (section === "integridad") {
-    const kind = row.type === "unexpected" ? "Requiere revisión manual" : "";
+    const note =
+      row.type === "unexpected" ? "<small>Requiere revisión manual</small>" : "";
     return (
       open +
       (session.admin ? checkCell(id, selectable(row)) : "") +
       code +
-      `<td>${pill(incident[row.type], "alarm")}<small>${kind}</small></td>${diffCell(row, "actual")}${diffCell(row, "expected")}</tr>`
+      `<td data-label="Incidente">${pill(incident[row.type], row.type === "modified" ? "warn" : "alarm")}${note}</td>${issueCells(row)}</tr>`
     );
   }
   const dispatch = section === "despacho";
   const status = statuses.find(([name]) => name === row.estado_entrega);
   const label = issue
-    ? pill(incident[issue.type], "alarm")
+    ? dispatch
+      ? pill("Se retendrá", "alarm") + `<small>${escape(heldReason(issue))}</small>`
+      : pill(incident[issue.type], "alarm")
     : dispatch
       ? pill("Coincide", "ready")
       : pill(status?.[1] || "Sin estado", status?.[2] || "alarm");
@@ -367,8 +698,37 @@ function renderRow(row) {
     ${dispatch ? "" : `<td class="edit">${actionButton}</td>`}</tr>`
   );
 }
+// Barra fija con la previsión del lote: qué saldría y qué quedaría retenido.
+function renderBatchBar() {
+  const bar = $("batch-bar");
+  const show = section === "despacho" && chosen.size > 0;
+  bar.hidden = !show;
+  document.body.classList.toggle("has-bar", show);
+  if (!show) return;
+  const ids = [...chosen];
+  const held = ids.filter((id) => issues.has(id)).length;
+  bar.innerHTML = `<div class="batch-copy"><b>${countLabel(ids.length, "pedido seleccionado", "pedidos seleccionados")}</b>
+      <span class="good">${icon("check")}${number(ids.length - held)} saldrían</span>
+      ${held ? `<span class="bad">${icon("alarm")}${number(held)} se retendrían</span>` : ""}</div>
+    <div class="group">${action("unselect", "Limpiar", "", "link")}${action("send", "Despachar " + number(ids.length), "truck", "primary")}</div>`;
+}
+// En Integridad, las filas se agrupan por tipo de incidente.
+function body(rows, filtered, columns) {
+  let previous;
+  return rows
+    .map((row) => {
+      let head = "";
+      if (section === "integridad" && row.type !== previous) {
+        previous = row.type;
+        const n = filtered.filter((item) => item.type === row.type).length;
+        head = `<tr class="group-row ${row.type}"><th colspan="${columns}" scope="rowgroup">${groupTitles[row.type]} · ${number(n)}</th></tr>`;
+      }
+      return head + renderRow(row);
+    })
+    .join("");
+}
 function renderRows() {
-  const { rows, total, pages, start } = currentRows();
+  const { rows, filtered, total, pages, start } = currentRows();
   const orders = section === "solicitudes",
     dispatch = section === "despacho";
   const check = !orders && (dispatch || session.admin);
@@ -377,10 +737,11 @@ function renderRows() {
   const empty = sectionRows().length === 0;
   if ($("selection")) {
     $("selection").innerHTML =
-      `<span class="subtle">${chosen.size} de 20 seleccionados</span>
+      `<span class="subtle">${countLabel(chosen.size, "seleccionado")} · máximo ${batchLimit} por lote</span>
       ${pageIds.length ? action("page", all ? "Quitar página" : "Seleccionar página", "", "link") : ""}
       ${chosen.size ? action("unselect", "Limpiar", "", "link") : ""}`;
   }
+  renderBatchBar();
   if ($("results"))
     $("results").textContent =
       number(total) + (total === 1 ? " resultado" : " resultados");
@@ -420,7 +781,13 @@ function renderRows() {
   } else {
     const headers =
       section === "integridad"
-        ? ["Código", "Incidente", "Tabla operativa", "Referencia protegida"]
+        ? [
+            "Código",
+            "Incidente",
+            "Campo",
+            "Valor original (referencia)",
+            "Valor actual (operativa)",
+          ]
         : [
             "Código",
             "Destinatario",
@@ -431,7 +798,7 @@ function renderRows() {
     $("listing").innerHTML = `<table aria-label="${titles[section]}"><thead><tr>
       ${check ? '<th aria-label="Seleccionar"></th>' : ""}
       ${headers.map((header) => '<th scope="col">' + header + "</th>").join("")}
-      ${orders ? '<th aria-label="Acciones"></th>' : ""}</tr></thead><tbody>${rows.map(renderRow).join("")}</tbody></table>`;
+      ${orders ? '<th aria-label="Acciones"></th>' : ""}</tr></thead><tbody>${body(rows, filtered, headers.length + (check ? 1 : 0) + (orders ? 1 : 0))}</tbody></table>`;
   }
   $("pages").hidden = !total;
   $("pages").innerHTML =
@@ -466,7 +833,7 @@ function modal(
   dialog.scrollTop = 0;
 }
 function resetFilters() {
-  Object.assign(filter, { page: 1, search: "", country: "", state: "" });
+  Object.assign(filter, { page: 1, search: "", country: "", state: "", check: "" });
 }
 
 function editOrder(original) {
@@ -586,74 +953,142 @@ function listIds(label, ids) {
 }
 function confirmBatch(dispatch) {
   const ids = Array.from(chosen);
-  if (!ids.length || ids.length > 20) return;
-  const explanation = dispatch
-    ? "Se marcarán como enviados los pedidos válidos. Los que tengan diferencias quedarán retenidos."
-    : "Se volverá a consultar la referencia y se restaurarán solo los pedidos seleccionados que aún tengan diferencias.";
+  if (!ids.length || ids.length > batchLimit) return;
+  if (!dispatch) {
+    confirmRecovery(ids, "Recuperar solicitudes");
+    return;
+  }
+  const held = ids.filter((id) => issues.has(id));
+  const going = ids.filter((id) => !issues.has(id));
+  const preview = `<div class="forecast">
+      <div class="good"><small>Saldrían · ${number(going.length)}</small><p>${going.length ? going.map(escape).join(", ") : "Ninguno"}</p></div>
+      ${
+        held.length
+          ? `<div class="bad"><small>Se retendrían · ${number(held.length)}</small><ul>${held
+              .map((id) => `<li><b>${escape(id)}</b> · ${escape(heldReason(issues.get(id)))}</li>`)
+              .join("")}</ul></div>`
+          : ""
+      }
+    </div>
+    <p class="fine">Previsión según la verificación de las ${stamp}. Al confirmar, el servidor vuelve a comprobar cada pedido contra la referencia.</p>`;
   modal(
-    dispatch ? "Despachar lote" : "Recuperar solicitudes",
-    `<p>${explanation}</p>${listIds("Selección", ids)}`,
-    dispatch ? "Confirmar despacho" : "Confirmar recuperación",
+    "Despachar lote",
+    preview,
+    "Confirmar despacho",
     () =>
-      run(
-        dispatch ? "Validando el lote…" : "Recuperando registros…",
-        async () => {
-          const start = performance.now();
-          const result = await api(
-            dispatch ? "/dispatch" : "/recover",
-            "POST",
-            { ids },
-          );
-          dialog.close();
-          resetFilters();
-          await load();
-          if (dispatch) {
-            const { sent, held, skipped } = result;
-            const reasons = held
-              .map(
-                (h) => `<li><b>${escape(h.id)}</b> · ${escape(h.reason)}</li>`,
-              )
-              .join("");
-            report(
-              `Despacho · ${countLabel(sent.length, "enviado")} · ${countLabel(held.length, "retenido")} · ${countLabel(skipped.length, "omitido")}`,
-              listIds(sent.length === 1 ? "Enviado" : "Enviados", sent) +
-                listIds(
-                  skipped.length === 1 ? "Omitido" : "Omitidos",
-                  skipped,
-                ) +
-                (held.length
-                  ? `<ul>${reasons}</ul><div class="group">${action("inspect", "Revisar integridad", "shield")}</div>`
-                  : ""),
-              held.length > 0,
-            );
-          } else {
-            const { repaired, skipped, conflicts } = result;
-            const elapsed = ((performance.now() - start) / 1000).toLocaleString(
-              "es-EC",
-              { maximumFractionDigits: 2 },
-            );
-            const evidence = repaired
-              .map((id) => {
-                const row = byId.get(id);
-                if (!row || issues.has(id)) return "";
-                return `<li><b>${escape(id)}</b> · ${escape(row.nombre)} ${escape(row.apellido)} · ${escape(row.regalo)} × ${escape(row.cantidad)} · Revisión ${escape(row.revision)}</li>`;
-              })
-              .join("");
-            report(
-              `Recuperación · ${countLabel(repaired.length, "reparado")} · ${countLabel(conflicts.length, "conflicto")}`,
-              (evidence ? "<ul>" + evidence + "</ul>" : "") +
-                listIds("Sin cambios", skipped) +
-                listIds("Revisar otra vez", conflicts) +
-                `<p>Recuperación y verificación en ${elapsed} s · ${countLabel(audit.matching, "registro coincidente", "registros coincidentes")} · ${countLabel(issues.size, "diferencia pendiente", "diferencias pendientes")}.</p>` +
-                (audit.ready.length
-                  ? `<div class="group">${action("dispatch", "Ir al despacho", "truck")}</div>`
-                  : ""),
-              issues.size > 0,
-            );
-          }
-        },
-      ),
+      run("Verificando y despachando el lote…", async () => {
+        const { sent, held, skipped } = await api("/dispatch", "POST", { ids });
+        dialog.close();
+        resetFilters();
+        await load();
+        const column = (tone, title, items) =>
+          `<div class="${tone}"><small>${title}</small><strong>${number(items.length)}</strong>${
+            items.length ? `<ul>${items.join("")}</ul>` : ""
+          }</div>`;
+        report(
+          `Despacho · ${countLabel(sent.length, "enviado")} · ${countLabel(held.length, "retenido")}`,
+          `<div class="outcome">
+            ${column("good", "Enviados", sent.map((id) => `<li><b>${escape(id)}</b></li>`))}
+            ${column("bad", "Retenidos", held.map((h) => `<li><b>${escape(h.id)}</b> · ${escape(h.reason)}</li>`))}
+            ${column("", "Omitidos", skipped.map((id) => `<li><b>${escape(id)}</b> · ya no estaba listo</li>`))}
+          </div>` +
+            (held.length
+              ? `<div class="group">${action("inspect", "Revisar integridad", "shield")}</div>`
+              : ""),
+          held.length > 0,
+        );
+        remember(
+          "dispatched",
+          [
+            sent.length && `${countLabel(sent.length, "enviado")} (${sent.join(", ")})`,
+            held.length && `${countLabel(held.length, "retenido")} (${held.map((h) => h.id).join(", ")})`,
+            skipped.length && `${countLabel(skipped.length, "omitido")}`,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        );
+        renderHistory();
+        notify(
+          countLabel(sent.length, "pedido enviado", "pedidos enviados") +
+            (held.length ? " · " + countLabel(held.length, "retenido") : ""),
+          held.length ? "warn" : "ok",
+        );
+      }),
   );
+}
+
+function confirmRecovery(ids, title) {
+  modal(
+    title,
+    `<p>Se volverá a leer la referencia protegida y se restaurarán solo los pedidos que aún tengan diferencias. Después se verificará el conjunto completo.</p>${listIds(ids.length === 1 ? "Registro" : "Registros", ids)}`,
+    "Restaurar " + countLabel(ids.length, "registro"),
+    () => recoverIds(ids),
+  );
+}
+
+// Restaura en lotes de 20 (límite de la API) y luego compara las dos tablas completas.
+function recoverIds(ids) {
+  run("Recuperando registros…", async () => {
+    const start = performance.now();
+    const chunks = [];
+    for (let i = 0; i < ids.length; i += batchLimit)
+      chunks.push(ids.slice(i, i + batchLimit));
+    const steps = chunks.length + 1;
+    const result = { repaired: [], skipped: [], conflicts: [] };
+    for (const [index, chunk] of chunks.entries()) {
+      setProgress(
+        `Restaurando desde la referencia · ${number(Math.min(ids.length, (index + 1) * batchLimit))} de ${number(ids.length)}`,
+        (index + 0.5) / steps,
+      );
+      const partial = await api("/recover", "POST", { ids: chunk });
+      for (const key of Object.keys(result)) result[key].push(...partial[key]);
+    }
+    dialog.close();
+    setProgress(
+      `Verificando ${number(audit.expected)} registros contra la referencia…`,
+      chunks.length / steps,
+    );
+    resetFilters();
+    await load();
+    setProgress("Verificación completa", 1);
+    const { repaired, skipped, conflicts } = result;
+    const elapsed = ((performance.now() - start) / 1000).toLocaleString(
+      "es-EC",
+      { maximumFractionDigits: 2 },
+    );
+    const evidence = repaired
+      .map((id) => {
+        const row = byId.get(id);
+        if (!row || issues.has(id)) return "";
+        return `<li><b>${escape(id)}</b> · ${escape(row.nombre)} ${escape(row.apellido)} · ${escape(row.regalo)} × ${escape(row.cantidad)} · Revisión ${escape(row.revision)}</li>`;
+      })
+      .join("");
+    const clean = issues.size === 0;
+    report(
+      `Recuperación · ${countLabel(repaired.length, "reparado")} · ${countLabel(conflicts.length, "conflicto")}`,
+      `<p class="verdict ${clean ? "ok" : "alert"}">${icon(clean ? "check" : "alarm")}${number(audit.matching)} / ${number(audit.expected)} coinciden con la referencia</p>` +
+        (evidence ? "<ul>" + evidence + "</ul>" : "") +
+        listIds("Sin cambios", skipped) +
+        listIds("Revisar otra vez", conflicts) +
+        `<p>Recuperación y verificación en ${elapsed} s · ${countLabel(issues.size, "diferencia pendiente", "diferencias pendientes")}.</p>` +
+        (audit.ready.length
+          ? `<div class="group">${action("dispatch", "Ir al despacho", "truck")}</div>`
+          : ""),
+      !clean,
+    );
+    if (repaired.length)
+      remember(
+        "recovered",
+        `${countLabel(repaired.length, "registro restaurado", "registros restaurados")} (${repaired.join(", ")}) en ${elapsed} s · ${number(audit.matching)} / ${number(audit.expected)} coinciden`,
+      );
+    renderHistory();
+    notify(
+      clean
+        ? `${countLabel(repaired.length, "registro restaurado", "registros restaurados")} · integridad confirmada`
+        : countLabel(issues.size, "diferencia pendiente", "diferencias pendientes"),
+      clean ? "ok" : "warn",
+    );
+  });
 }
 
 function simulation(reset) {
@@ -667,6 +1102,12 @@ function simulation(reset) {
     () =>
       run("Actualizando lote de ensayo…", async () => {
         await api(reset ? "/practice-reset" : "/demo", "POST");
+        remember(
+          reset ? "reset" : "simulated",
+          reset
+            ? "NAV-0001, NAV-0013 y NAV-0014 vuelven a sus valores de inicio en ambas tablas"
+            : "Ataque del Grinch en la tabla operativa: regalo de NAV-0001 cambiado a carbón y NAV-0013 eliminado",
+        );
         dialog.close();
         resetFilters();
         await load();
@@ -675,6 +1116,7 @@ function simulation(reset) {
             "Lote de ensayo reiniciado",
             "<p>Se restauraron los tres pedidos de prueba en ambas tablas.</p>",
           );
+          notify("Lote de ensayo reiniciado");
         } else {
           report(
             "Incidente simulado",
@@ -682,6 +1124,7 @@ function simulation(reset) {
           <div class="group">${action("trial-link", "Probar despacho", "truck", "primary")}</div>`,
             true,
           );
+          notify("Incidente simulado · " + countLabel(issues.size, "diferencia"), "warn");
         }
       }),
     { danger: true },
@@ -732,6 +1175,11 @@ function onAction(target) {
       resetFilters();
       render();
       break;
+    case "check":
+      filter.check = id;
+      filter.page = 1;
+      render();
+      break;
     case "prev":
     case "next":
       filter.page += key === "next" ? 1 : -1;
@@ -745,8 +1193,8 @@ function onAction(target) {
     case "page": {
       const ids = currentRows().rows.filter(selectable).map(rowId);
       if (ids.every((i) => chosen.has(i))) ids.forEach((i) => chosen.delete(i));
-      else if (new Set([...chosen, ...ids]).size > 20)
-        notify("Puedes seleccionar hasta 20 pedidos por lote.");
+      else if (new Set([...chosen, ...ids]).size > batchLimit)
+        notify(`Puedes seleccionar hasta ${batchLimit} pedidos por lote.`, "warn");
       else ids.forEach((i) => chosen.add(i));
       renderRows();
       break;
@@ -756,6 +1204,18 @@ function onAction(target) {
       break;
     case "recover":
       confirmBatch(false);
+      break;
+    case "restore-all":
+      confirmRecovery(
+        audit.issues
+          .filter((issue) => issue.type !== "unexpected")
+          .map((issue) => issue.id),
+        "Restaurar registros afectados",
+      );
+      break;
+    case "clear-history":
+      store.set(historyKey, []);
+      renderHistory();
       break;
     case "demo":
       simulation(false);
@@ -793,8 +1253,8 @@ $("toolbar").addEventListener("input", (event) => {
 $("listing").addEventListener("change", (event) => {
   const input = event.target;
   if (input.type !== "checkbox") return;
-  if (input.checked && chosen.size >= 20)
-    notify("Puedes seleccionar hasta 20 pedidos por lote.");
+  if (input.checked && chosen.size >= batchLimit)
+    notify(`Puedes seleccionar hasta ${batchLimit} pedidos por lote.`, "warn");
   else if (input.checked) chosen.add(input.dataset.id);
   else chosen.delete(input.dataset.id);
   const index = [...$("listing").querySelectorAll("input")].indexOf(input);
@@ -866,6 +1326,14 @@ async function start() {
     setupSection();
     render();
     window.scrollTo(0, 0);
+    if (!calm.matches)
+      $("work").animate(
+        [
+          { opacity: 0, transform: "translateY(6px)" },
+          { opacity: 1, transform: "none" },
+        ],
+        { duration: 220, easing: ease },
+      );
   });
   await run("Consultando solicitudes…", load);
 }
