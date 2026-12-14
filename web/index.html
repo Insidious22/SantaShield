@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SantaShield · Polo Norte</title>
+    <meta name="theme-color" content="#092d38" />
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="./app.js" type="module"></script>
+  </head>
+  <body>
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      class="assets"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <defs>
+        <!-- Ilustración del taller del Polo Norte. Las capas se reutilizan en la portada y el panel. -->
+        <linearGradient id="sky" x2=".12" y2="1">
+          <stop stop-color="#082539" />
+          <stop offset=".45" stop-color="#145767" />
+          <stop offset=".78" stop-color="#67c4b7" />
+          <stop offset="1" stop-color="#fde2b5" />
+        </linearGradient>
+        <linearGradient id="snow" x2=".3" y2=".9">
+          <stop stop-color="#f4f7fa" />
+          <stop offset=".6" stop-color="#c5e0ef" />
+          <stop offset="1" stop-color="#97c0d9" />
+        </linearGradient>
+        <linearGradient id="light" x2=".1" y2="1">
+          <stop stop-color="#38e7b1" stop-opacity="0" />
+          <stop offset="1" stop-color="#6cfac4" stop-opacity=".57" />
+        </linearGradient>
+        <radialGradient id="halo">
+          <stop stop-color="#fff4cc" stop-opacity=".65" />
+          <stop offset="1" stop-color="#fff4cc" stop-opacity="0" />
+        </radialGradient>
+        <pattern
+          id="stars"
+          width="113"
+          height="106"
+          patternUnits="userSpaceOnUse"
+          fill="#fff"
+        >
+          <circle cx="19" cy="17" r="1.1" />
+          <circle cx="48" cy="89" r=".9" />
+          <circle cx="89" cy="53" r="1.5" />
+          <circle cx="22" cy="69" r="1.6" />
+          <circle cx="65" cy="35" r=".7" />
+          <circle cx="97" cy="8" r=".7" />
+          <circle cx="54" cy="67" r=".55" />
+          <circle cx="104" cy="93" r="1.1" />
+        </pattern>
+        <g id="pine">
+          <path
+            fill="currentColor"
+            d="M-2 0h4v-11l24 2-15-21 10 1-13-23 8 3-16-42-15 42 7-3-13 23 10-1-15 21 24-2z"
+          />
+          <path
+            fill="#e7f9ff"
+            opacity=".88"
+            d="M0-91l-11 32 8-5 2 4 6-7 5 4zM-9-49l-10 18 10-6 7 1 7-7 9 3-6-9-4 2-3-5zM-12-29l-11 17 15-8 9 4 6-7 8 3-6-9-5 4-5-4z"
+          />
+        </g>
+        <g id="pines" color="#246073">
+          <use href="#pine" transform="scale(.8)" />
+          <use href="#pine" transform="translate(30) scale(.45)" />
+          <use href="#pine" transform="translate(49) scale(.67)" />
+          <use href="#pine" transform="translate(75) scale(.9)" />
+          <use href="#pine" transform="translate(115) scale(.55)" />
+        </g>
+        <g id="house">
+          <path fill="#672e2d" d="M0 0v-65l42-45 42 45v65z" />
+          <path fill="#963a32" d="M4 0v-62l38-41 38 41v62z" />
+          <path fill="#481f2a" d="M84 0h76v-65H84z" />
+          <path fill="#a74238" d="M42-110h76l54 46H84z" />
+          <path
+            fill="#ffe1ab"
+            d="M15-41h17v21H15zm38 0h17v21H53zm44 0h18v21H97zm35 0h18v21h-18z"
+          />
+          <path
+            stroke="#854435"
+            stroke-width="2"
+            d="M23-41v21m38-21v21m45-21v21m35-21v21M15-30h55m27 0h53"
+          />
+          <path fill="#723731" d="M99-112v-19h15v28z" />
+          <path
+            stroke="#fff"
+            stroke-linecap="round"
+            stroke-width="6"
+            d="M98-130h17"
+          />
+          <circle cx="42" cy="-68" r="8" fill="#ffc268" />
+          <path
+            fill="#c9e2eb"
+            d="M42-110h76l54 46-35-4-15-9-7 2-24-11-7 4-10-3z"
+          />
+          <path
+            stroke="#fff"
+            fill="none"
+            stroke-width="9"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            d="M-7-60l49-53 50 51M40-113h80l52 51"
+          />
+          <path
+            stroke="#ffd779"
+            fill="none"
+            stroke-linecap="round"
+            stroke-width="4"
+            stroke-dasharray="1 10"
+            d="M-2-53l44-47 43 47h76"
+          />
+          <path fill="#e4f4f9" d="M-4 4v-11l37 2 23-4L95-6l32-5 41 6v10z" />
+        </g>
+        <g id="spark" fill="#fff6d3">
+          <path d="M0-8L1.6-1.8 7 0 1.6 1.8 0 8-1.6 1.8-7 0-1.6-1.8Z" />
+        </g>
+        <g id="village">
+          <rect width="960" height="420" fill="url(#sky)" />
+          <path
+            fill="url(#light)"
+            d="M-10 0H965V69C834 48 678 219 533 142 390 57 311 117 201 151S61 184-10 148Z"
+          />
+          <path
+            fill="url(#light)"
+            opacity=".52"
+            d="M-10 0H880C620 10 743 196 449 130 263 86 224 247-10 152Z"
+          />
+          <rect width="960" height="280" fill="url(#stars)" opacity=".79" />
+          <circle cx="638" cy="97" r="127" fill="url(#halo)" />
+          <circle cx="638" cy="97" r="37" fill="#fff6d4" />
+          <use href="#spark" x="321" y="149" />
+          <use href="#spark" x="755" y="58" />
+          <use href="#spark" x="500" y="76" />
+          <use href="#spark" x="164" y="108" />
+          <path
+            fill="#71a5b7"
+            d="M0 277l181-106 71 30 74-39 97 65 94-38 69 27 70-19 125-73 50 19 129-62v277H0z"
+          />
+          <path
+            fill="#d9f6f7"
+            d="M326 162l97 65-64-29-27-22-29 15-17-2-34 12zM656 197l125-73 50 19 129-62-108 89-49-14-15 6-7-23z"
+          />
+          <path
+            fill="#427a91"
+            d="M0 197l87-45 58 39 107 45 50 6 93-40 119 58 62-15 89 3 98-57 77-3 120-67v224H0z"
+          />
+          <path fill="#c7e3ed" d="M0 274q269 70 502 12t458-12v146H0z" />
+          <use href="#pines" transform="translate(206 289) scale(.68)" />
+          <use href="#pines" transform="translate(352 291) scale(.92)" />
+          <use href="#pines" transform="translate(613 280) scale(.61)" />
+          <use href="#pines" transform="translate(793 286) scale(.87)" />
+          <use href="#house" transform="translate(390 312) scale(.65)" />
+          <use href="#house" transform="translate(751 283) scale(.47)" />
+          <path
+            fill="url(#snow)"
+            d="M0 275q220-38 371 20t342-1q110-36 247-6v132H0z"
+          />
+          <use
+            href="#pine"
+            transform="translate(504 334) scale(1.65)"
+            color="#104355"
+          />
+          <use
+            href="#pine"
+            transform="translate(464 339) scale(.92)"
+            color="#185369"
+          />
+          <use href="#house" transform="translate(552 334) scale(1.12)" />
+          <path
+            d="M675 187q12-13 0-26t7-24"
+            stroke="#fff"
+            stroke-width="9"
+            stroke-linecap="round"
+            opacity=".36"
+            fill="none"
+          />
+          <use
+            href="#pine"
+            transform="translate(765 351) scale(1.45)"
+            color="#153c50"
+          />
+          <use
+            href="#pine"
+            transform="translate(805 374) scale(.87)"
+            color="#1e5864"
+          />
+          <path fill="url(#snow)" d="M0 323q100-76 377-8t583-5v110H0z" />
+          <path
+            fill="#85afca"
+            opacity=".6"
+            d="M600 344q-39 12 15 22t-55 54h68q84-46-1-56-47-6-27-20"
+          />
+          <use
+            href="#pine"
+            transform="translate(893 394) scale(2.95)"
+            color="#082f3c"
+          />
+          <use
+            href="#pine"
+            transform="translate(947 412) scale(2.28)"
+            color="#0a3b47"
+          />
+          <use
+            href="#pine"
+            transform="translate(336 393) scale(2.3)"
+            color="#0e3947"
+          />
+          <use
+            href="#pine"
+            transform="translate(402 410) scale(1.45)"
+            color="#144657"
+          />
+          <use
+            href="#pine"
+            transform="translate(204 382) scale(3)"
+            color="#113f4f"
+          />
+          <path
+            fill="#e4f4f9"
+            d="M0 352q178-33 495 68H0zM750 420q174-66 210-57v57z"
+          />
+          <rect
+            width="960"
+            height="420"
+            fill="url(#stars)"
+            transform="scale(1.61)"
+            opacity=".45"
+          />
+        </g>
+        <symbol id="mark" viewBox="0 0 42 46">
+          <path fill="#057566" d="M21 0 41 8v13q0 14-20 25Q1 35 1 21V8Z" />
+          <path fill="#0a514e" d="M21 0 1 8v13q0 14 20 25Z" />
+          <path
+            fill="#fff"
+            d="M10 17h10v5H10zm12 0h10v5H22zM12 24h8v8h-8zm10 0h8v8h-8z"
+          />
+          <path
+            d="M21 17q-1-9-6-6t6 6q1-9 6-6t-6 6Z"
+            stroke="#ffda84"
+            stroke-width="2.2"
+            fill="none"
+          />
+        </symbol>
+      </defs>
+    </svg>
+    <main id="loading" class="loading" aria-live="polite">
+      <span class="spinner"></span> Abriendo el taller…
+    </main>
+    <main id="access" class="access" hidden>
+      <div class="illustration">
+        <svg
+          aria-hidden="true"
+          class="landscape"
+          viewBox="0 0 960 420"
+          preserveAspectRatio="xMaxYMid slice"
+        >
+          <use href="#village" />
+        </svg>
+        <div class="access-copy">
+          <div class="eyebrow">AWS Student Builder Group · UCSG</div>
+          <h1>Navidad<br />en la nube<span>.</span></h1>
+          <p>Centro de operaciones del Polo Norte</p>
+        </div>
+      </div>
+      <div class="login-wrap">
+        <form id="login">
+          <div class="brand">
+            <svg aria-hidden="true"><use href="#mark" /></svg>Santa<span
+              >Shield</span
+            >
+          </div>
+          <h2>Iniciar sesión</h2>
+          <p>Accede con tu cuenta del taller.</p>
+          <label
+            >Usuario<input
+              name="username"
+              autocomplete="username"
+              required
+              maxlength="128"
+          /></label>
+          <label
+            >Contraseña<span class="password"
+              ><input
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                required />
+              <button
+                id="reveal"
+                class="icon"
+                type="button"
+                aria-label="Mostrar contraseña"
+              ></button
+            ></span>
+          </label>
+          <p class="error" role="alert" id="login-error" hidden></p>
+          <button class="primary" type="submit">
+            Entrar al taller <span data-icon="right"></span>
+          </button>
+          <small>MEGATHLON 2026 &nbsp; / &nbsp; Equipo BUSWH</small>
+        </form>
+      </div>
+    </main>
+    <div id="app" hidden>
+      <header>
+        <div class="wrap top">
+          <a href="#solicitudes" class="brand"
+            ><svg aria-hidden="true"><use href="#mark" /></svg>Santa<span
+              >Shield</span
+            ></a
+          >
+          <nav aria-label="Secciones">
+            <a href="#solicitudes"><span data-icon="gift"></span>Solicitudes</a>
+            <a href="#despacho"><span data-icon="truck"></span>Despacho</a>
+            <a href="#integridad"
+              ><span data-icon="shield"></span>Integridad<span
+                id="issue-count"
+                hidden
+              ></span
+            ></a>
+          </nav>
+          <div class="account">
+            <div class="avatar" id="avatar"></div>
+            <div class="identity">
+              <b id="username"></b><small id="role"></small>
+            </div>
+            <button
+              type="button"
+              class="icon"
+              id="logout"
+              aria-label="Cerrar sesión"
+              title="Cerrar sesión"
+            >
+              <span data-icon="exit"></span>
+            </button>
+          </div>
+        </div>
+      </header>
+      <main class="wrap" id="desk">
+        <section class="hero">
+          <svg
+            aria-hidden="true"
+            class="landscape"
+            viewBox="0 0 960 420"
+            preserveAspectRatio="xMaxYMid slice"
+          >
+            <use href="#village" />
+          </svg>
+          <div class="intro">
+            <div class="eyebrow">
+              <span data-icon="star"></span>Polo Norte <i></i> Navidad 2026
+            </div>
+            <h1 id="heading">Centro de operaciones</h1>
+            <div class="hero-info">
+              <a href="#integridad" id="health">Comprobando integridad…</a>
+              <button
+                class="icon"
+                type="button"
+                data-action="refresh"
+                id="refresh"
+                aria-label="Actualizar y verificar"
+                title="Actualizar y verificar"
+              >
+                <span data-icon="refresh"></span>
+              </button>
+            </div>
+          </div>
+        </section>
+        <div id="warning" class="error" role="alert" hidden></div>
+        <div id="work" hidden>
+          <section
+            id="stats"
+            class="stats"
+            aria-label="Filtrar solicitudes por estado"
+          ></section>
+          <section id="report" aria-live="polite" hidden></section>
+          <section class="panel">
+            <div id="toolbar"></div>
+            <div id="listing"></div>
+            <div id="pages" class="pages"></div>
+          </section>
+        </div>
+      </main>
+      <footer class="wrap">
+        SantaShield <span>MEGATHLON 2026 &nbsp; / &nbsp; BUSWH</span>
+      </footer>
+    </div>
+    <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+    <div class="toast" id="toast" role="status" hidden></div>
+    <div id="busy" role="status" hidden>
+      <span class="spinner"></span><span id="progress"></span>
+    </div>
+  </body>
+</html>

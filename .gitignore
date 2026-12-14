@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.aws-sam/
+.env*
+.private/
+artifacts/
+web/config.json
+*.pem
+*.log
+*.zip
+node_modules/

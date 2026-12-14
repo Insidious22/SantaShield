@@ -1,0 +1,38 @@
+{
+  "NAV-0001": {
+    "id_solicitud": "NAV-0001",
+    "nombre": "Camila",
+    "apellido": "Rojas",
+    "edad": 16,
+    "pais": "Chile",
+    "ciudad": "Santiago",
+    "regalo": "Bicicleta",
+    "cantidad": 1,
+    "fecha_solicitud": "2026-11-26",
+    "estado_entrega": "Listo para envio"
+  },
+  "NAV-0013": {
+    "id_solicitud": "NAV-0013",
+    "nombre": "Leonardo",
+    "apellido": "Silva",
+    "edad": 2,
+    "pais": "Brasil",
+    "ciudad": "Rio de Janeiro",
+    "regalo": "Triciclo",
+    "cantidad": 1,
+    "fecha_solicitud": "2026-12-01",
+    "estado_entrega": "Listo para envio"
+  },
+  "NAV-0014": {
+    "id_solicitud": "NAV-0014",
+    "nombre": "Nicolas",
+    "apellido": "Martinez",
+    "edad": 2,
+    "pais": "Argentina",
+    "ciudad": "Rosario",
+    "regalo": "Sonajero",
+    "cantidad": 1,
+    "fecha_solicitud": "2026-11-19",
+    "estado_entrega": "Listo para envio"
+  }
+}

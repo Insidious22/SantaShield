@@ -1,0 +1,260 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: SantaShield - control de despacho y recuperacion selectiva del reto UCSG
+Parameters:
+  ArtifactBucket:
+    Type: String
+  ArtifactKey:
+    Type: String
+Globals:
+  Function:
+    Runtime: python3.13
+    MemorySize: 256
+    Timeout: 28
+    Architectures: [arm64]
+    CodeUri:
+      Bucket: !Ref ArtifactBucket
+      Key: !Ref ArtifactKey
+Resources:
+  Web:
+    Type: AWS::Amplify::App
+    Properties:
+      Name: santashield
+      Platform: WEB
+      CustomHeaders: |
+        customHeaders:
+          - pattern: '**/*'
+            headers:
+              - key: X-Content-Type-Options
+                value: nosniff
+              - key: X-Frame-Options
+                value: DENY
+              - key: Referrer-Policy
+                value: no-referrer
+              - key: Cache-Control
+                value: no-store
+              - key: Content-Security-Policy
+                value: "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://*.execute-api.us-east-1.amazonaws.com https://cognito-idp.us-east-1.amazonaws.com; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
+  WebBranch:
+    Type: AWS::Amplify::Branch
+    Properties:
+      AppId: !GetAtt Web.AppId
+      BranchName: main
+      EnableAutoBuild: false
+      Stage: PRODUCTION
+  Pool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: santashield
+      UserPoolTier: LITE
+      UsernameConfiguration: {CaseSensitive: false}
+      AdminCreateUserConfig: {AllowAdminCreateUserOnly: true}
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 14
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+  AdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: admins
+      UserPoolId: !Ref Pool
+  WebClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref Pool
+      ClientName: santashield-web
+      GenerateSecret: false
+      PreventUserExistenceErrors: ENABLED
+      ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      AccessTokenValidity: 60
+      RefreshTokenValidity: 1
+      TokenValidityUnits: {AccessToken: minutes, RefreshToken: days}
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - !Sub 'https://main.${Web.DefaultDomain}'
+        AllowHeaders: [authorization, content-type]
+        AllowMethods: [GET, POST, PUT, DELETE, OPTIONS]
+        MaxAge: 600
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+      Auth:
+        DefaultAuthorizer: Cognito
+        Authorizers:
+          Cognito:
+            IdentitySource: "$request.header.Authorization"
+            JwtConfiguration:
+              issuer: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${Pool}'
+              audience: [!Ref WebClient]
+  OpsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: santashield-ops
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: id_solicitud, AttributeType: S}
+      KeySchema:
+        - {AttributeName: id_solicitud, KeyType: HASH}
+  RefTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: santashield-ref
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: id_solicitud, AttributeType: S}
+      KeySchema:
+        - {AttributeName: id_solicitud, KeyType: HASH}
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
+  Management:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: santashield-management
+      Handler: management.handler
+      Environment:
+        Variables:
+          PRACTICE_RESET: 'true'
+          OPS_TABLE: !Ref OpsTable
+          REF_TABLE: !Ref RefTable
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Scan, dynamodb:PutItem, dynamodb:DeleteItem]
+              Resource: !GetAtt OpsTable.Arn
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem]
+              Resource: !GetAtt RefTable.Arn
+      Events:
+        ResetPractice:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /practice-reset
+            Method: POST
+        Route0:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /orders
+            Method: GET
+        Route1:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /orders
+            Method: POST
+        Route2:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /orders/{id}
+            Method: PUT
+        Route3:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /orders/{id}
+            Method: DELETE
+        Route4:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /dispatch
+            Method: POST
+  ManagementLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${Management}'
+      RetentionInDays: 7
+  Recovery:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: santashield-recovery
+      Handler: recovery.handler
+      Environment:
+        Variables:
+          OPS_TABLE: !Ref OpsTable
+          REF_TABLE: !Ref RefTable
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Scan, dynamodb:PutItem]
+              Resource: !GetAtt OpsTable.Arn
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Scan, dynamodb:ConditionCheckItem]
+              Resource: !GetAtt RefTable.Arn
+      Events:
+        Route0:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /audit
+            Method: GET
+        Route1:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /recover
+            Method: POST
+  RecoveryLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${Recovery}'
+      RetentionInDays: 7
+  Demo:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: santashield-demo
+      Handler: demo.handler
+      Environment:
+        Variables:
+          OPS_TABLE: !Ref OpsTable
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:DeleteItem]
+              Resource: !GetAtt OpsTable.Arn
+              Condition:
+                "ForAllValues:StringEquals":
+                  "dynamodb:LeadingKeys": [NAV-0001, NAV-0013]
+                "Null":
+                  "dynamodb:LeadingKeys": "false"
+      Events:
+        Route0:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /demo
+            Method: POST
+  DemoLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${Demo}'
+      RetentionInDays: 7
+Outputs:
+  ApiUrl:
+    Value: !Sub 'https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com'
+  SiteUrl:
+    Value: !Sub 'https://main.${Web.DefaultDomain}'
+  AppId:
+    Value: !GetAtt Web.AppId
+  ClientId:
+    Value: !Ref WebClient
+  PoolId:
+    Value: !Ref Pool
+  OpsTable:
+    Value: !Ref OpsTable
+  RefTable:
+    Value: !Ref RefTable

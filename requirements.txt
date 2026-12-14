@@ -1,0 +1,6 @@
+boto3==1.44.23
+botocore[crt]==1.44.23
+moto[dynamodb]==5.2.7
+pytest==9.2.0
+requests>=2.32,<3
+pywin32>=310; sys_platform == "win32"
