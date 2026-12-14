@@ -75,6 +75,16 @@ Ejecuta **Ensayo local.cmd** o el siguiente comando y abre [el taller local](htt
 
 El servidor de ensayo escucha solo en el equipo local, simula un administrador y usa Moto para las dos tablas en memoria. Ejecuta los mismos manejadores que las funciones Lambda. Al detenerlo con Ctrl+C se pierden exclusivamente los cambios de esa sesión de ensayo. **Mi acceso.cmd** permite al titular de Windows consultar su propia clave si generó la cuenta con la opción de cifrado local.
 
+### Misión 3D en el ensayo local
+
+Abre [SantaShield](http://127.0.0.1:8765/). La **Misión 3D** es la pantalla principal. El botón de pantalla completa está en la cabecera. Solicitudes, Despacho e Integridad comparten los datos y una versión compacta de la escena. Para reflejar cambios hechos en otra pestaña, pulsa **Verificar ahora**.
+
+Para el ensayo guiado como administrador, elige un regalo para Camila y sigue las indicaciones. La aurora cambia a rojo al detectar diferencias y vuelve al verde al recuperar y verificar. **Repetir ensayo** pide confirmación y reinicia únicamente los tres ejemplos.
+
+Toca el trineo o **Ver carga** para elegir una ciudad o el lote de ensayo. Marca hasta 20 pedidos disponibles, revisa el lote y confirma el despacho. Las cartas retenidas quedan bloqueadas en la carga. El trineo vuela solo hacia destinos confirmados. El informe detalla todos los pedidos del lote. Si envías por separado las cartas de la demostración, puedes reiniciar el lote para volver a la secuencia guiada.
+
+El ensayo local funciona sin conexión a AWS. Las bibliotecas Three.js, D3 y TopoJSON y sus licencias se incluyen en `web/mapa-vendor.js`. La cartografía está en `web/geografia.js`, con límites de @d3-maps/atlas y coordenadas de ciudades de [Natural Earth](https://www.naturalearthdata.com/).
+
 ## Pruebas
 
 ```powershell

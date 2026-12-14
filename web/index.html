@@ -6,6 +6,9 @@
     <title>SantaShield · Polo Norte</title>
     <meta name="theme-color" content="#092d38" />
     <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./mision.css" />
+    <link rel="icon" href="data:," />
+    <script defer src="./mapa-vendor.js"></script>
     <script src="./app.js" type="module"></script>
   </head>
   <body>
@@ -307,14 +310,25 @@
     <div id="app" hidden>
       <header>
         <div class="wrap top">
-          <a href="#solicitudes" class="brand"
+          <a href="#mision" class="brand"
             ><svg aria-hidden="true"><use href="#mark" /></svg>Santa<span
               >Shield</span
             ></a
           >
           <nav aria-label="Secciones">
-            <a href="#solicitudes"><span data-icon="gift"></span>Solicitudes</a>
-            <a href="#despacho"><span data-icon="truck"></span>Despacho</a>
+            <a href="#mision"><span data-icon="star"></span>Misión 3D</a>
+            <a href="#solicitudes"
+              ><span data-icon="gift"></span>Solicitudes<span
+                id="nav-orders"
+                class="nav-count"
+              ></span
+            ></a>
+            <a href="#despacho"
+              ><span data-icon="truck"></span>Despacho<span
+                id="nav-ready"
+                class="nav-count"
+              ></span
+            ></a>
             <a href="#integridad"
               ><span data-icon="shield"></span>Integridad<span
                 id="issue-count"
@@ -323,6 +337,15 @@
             ></a>
           </nav>
           <div class="account">
+            <button
+              id="full"
+              type="button"
+              class="icon"
+              aria-label="Pantalla completa"
+              title="Pantalla completa"
+            >
+              <span data-icon="expand"></span>
+            </button>
             <a
               href="#integridad"
               id="status-pill"
@@ -348,36 +371,144 @@
         </div>
       </header>
       <main class="wrap" id="desk">
-        <section class="hero">
-          <svg
-            aria-hidden="true"
-            class="landscape"
-            viewBox="0 0 960 420"
-            preserveAspectRatio="xMaxYMid slice"
-          >
-            <use href="#village" />
-          </svg>
-          <div class="intro">
-            <div class="eyebrow">
-              <span data-icon="star"></span>Polo Norte <i></i> Navidad 2026
+        <div id="ss-atlas">
+          <div class="stage">
+            <canvas
+              class="sky"
+              role="img"
+              aria-label="Árbol tridimensional con una luz por carta y globo terráqueo con los destinos del taller"
+            ></canvas>
+            <button type="button" id="sleigh" aria-haspopup="dialog">
+              <span>Ver carga</span>
+            </button>
+            <div class="section-title">
+              <div class="cap">Polo Norte · Taller</div>
+              <h1 id="heading"></h1>
+              <div class="hero-info">
+                <a href="#integridad" id="health">Verificando…</a
+                ><button
+                  class="icon"
+                  type="button"
+                  id="refresh"
+                  data-action="refresh"
+                  aria-label="Actualizar y verificar"
+                >
+                  <span data-icon="refresh"></span>
+                </button>
+              </div>
             </div>
-            <h1 id="heading">Centro de operaciones</h1>
-            <div class="hero-info">
-              <a href="#integridad" id="health">Comprobando integridad…</a>
-              <button
-                class="icon"
-                type="button"
-                data-action="refresh"
-                id="refresh"
-                aria-label="Actualizar y verificar"
-                title="Actualizar y verificar"
-              >
-                <span data-icon="refresh"></span>
+            <div class="count">
+              <div class="cap">Cartas íntegras</div>
+              <div><b>—</b><span> / —</span></div>
+            </div>
+            <div class="dest">
+              <label for="ss-place" class="cap">Destinos</label
+              ><select
+                id="ss-place"
+                aria-label="Destacar un destino en el globo y el árbol"
+              ></select>
+            </div>
+            <div class="flight" role="status"></div>
+            <div class="move">Arrastra para girar</div>
+            <button
+              class="home"
+              type="button"
+              aria-label="Centrar el árbol y el globo"
+            >
+              Centrar
+            </button>
+          </div>
+          <section class="deck" id="ss-demo">
+            <div class="briefing">
+              <div class="summary" aria-live="polite">
+                <div class="cap step"></div>
+                <h2>Preparando el trineo…</h2>
+                <p></p>
+              </div>
+              <div class="action">
+                <a href="#despacho" id="mission-ops" hidden>Ir a despacho →</a>
+                <button
+                  type="button"
+                  id="pending-cargo"
+                  aria-haspopup="dialog"
+                  hidden
+                >
+                  Ver carga pendiente
+                </button>
+                <div class="edit" hidden>
+                  <label for="ss-present">Nuevo regalo de Camila</label
+                  ><input
+                    id="ss-present"
+                    maxlength="32"
+                    autocomplete="off"
+                    value="Telescopio"
+                  />
+                </div>
+                <button class="next" type="button">
+                  <span>Cargando…</span>
+                </button>
+                <span role="alert" hidden></span>
+              </div>
+            </div>
+            <div class="lot" aria-label="Seguir el recorrido de cada carta">
+              <button type="button" class="ticket">
+                <span class="row"><b>Camila</b><small>NAV-0001</small></span
+                ><span class="town">Santiago</span><span class="object"></span
+                ><span class="ticket-state"></span>
+              </button>
+              <button type="button" class="ticket">
+                <span class="row"><b>Leonardo</b><small>NAV-0013</small></span
+                ><span class="town">Río de Janeiro</span
+                ><span class="object"></span><span class="ticket-state"></span>
+              </button>
+              <button type="button" class="ticket">
+                <span class="row"><b>Nicolás</b><small>NAV-0014</small></span
+                ><span class="town">Rosario</span><span class="object"></span
+                ><span class="ticket-state"></span>
               </button>
             </div>
-          </div>
-        </section>
+            <div class="footer">
+              <span id="verification"></span
+              ><button type="button" id="sync" data-action="refresh">
+                Verificar ahora</button
+              ><button
+                class="aws"
+                type="button"
+                aria-expanded="false"
+                aria-controls="ss-infra"
+              >
+                <span>Ver AWS</span></button
+              ><a href="#integridad">Integridad ↗</a>
+            </div>
+          </section>
+          <section id="ss-infra" class="deck" hidden>
+            <div class="cap">Arquitectura de SantaShield</div>
+            <h2>Del taller al trineo</h2>
+            <div class="architecture">
+              <div>
+                <b>Web y acceso</b>
+                <p>
+                  Amplify aloja la web. Cognito identifica al operador y API
+                  Gateway valida el acceso.
+                </p>
+              </div>
+              <div>
+                <b>Funciones Lambda</b>
+                <p id="ss-function"></p>
+              </div>
+              <div>
+                <b>Dos tablas en DynamoDB</b>
+                <p>
+                  La operativa refleja el pedido actual. La referencia conserva
+                  la última decisión autorizada.
+                </p>
+              </div>
+            </div>
+            <button type="button" class="back">Volver al ensayo</button>
+          </section>
+        </div>
         <div id="warning" class="error" role="alert" hidden></div>
+        <section id="report" aria-live="polite" hidden></section>
         <div id="work" hidden>
           <section
             id="stats"
@@ -396,7 +527,7 @@
             aria-label="Resumen del despacho"
             hidden
           ></section>
-          <section id="report" aria-live="polite" hidden></section>
+
           <section class="panel">
             <div id="toolbar"></div>
             <div id="listing"></div>

@@ -1,3 +1,4 @@
+import { createMission } from "./mision.js";
 import { init, login, logout, api } from "./client.js";
 
 const $ = (id) => document.getElementById(id);
@@ -26,6 +27,8 @@ const message = (err) =>
     ? "No se pudo conectar con el taller. Revisa tu conexión."
     : err.message;
 const icons = {
+  expand: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/>',
+  collapse: '<path d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/>',
   gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v9h14v-9M12 8v13M12 8C10 1 4 1 5 5q0 3 7 3C14 1 20 1 19 5q0 3-7 3Z"/>',
   shield: '<path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5Zm-4 10 3 3 5-6"/>',
   truck:
@@ -84,7 +87,8 @@ const incident = {
   unexpected: "Sin referencia",
 };
 const titles = {
-  solicitudes: "Centro de operaciones",
+  mision: "Misión 3D",
+  solicitudes: "Solicitudes",
   despacho: "Despacho de regalos",
   integridad: "Control de integridad",
 };
@@ -97,7 +101,16 @@ const groupTitles = {
   missing: "Eliminados",
   unexpected: "Sin referencia",
 };
-let session, section, audit, byId, issues, data, stamp, toastTimer, checkedIn;
+let mission,
+  session,
+  section,
+  audit,
+  byId,
+  issues,
+  data,
+  stamp,
+  toastTimer,
+  checkedIn;
 let locked = false;
 const chosen = new Set();
 const filter = { page: 1, state: "", country: "", search: "", check: "" };
@@ -162,7 +175,9 @@ function countUp(root) {
     const begin = performance.now();
     const tick = (now) => {
       const t = Math.min(1, (now - begin) / 700);
-      node.textContent = number(Math.round(from + (to - from) * (1 - (1 - t) ** 3)));
+      node.textContent = number(
+        Math.round(from + (to - from) * (1 - (1 - t) ** 3)),
+      );
       if (t < 1) requestAnimationFrame(tick);
     };
     node.textContent = number(from);
@@ -249,6 +264,11 @@ async function load() {
     $("status-pill").className = "status-pill";
     $("status-text").textContent = "Sin verificar";
     audit = null;
+    $("ss-atlas").hidden = true;
+    $("issue-count").hidden = true;
+    $("nav-ready").textContent = $("nav-orders").textContent = "";
+    chosen.clear();
+    renderBatchBar();
     throw error;
   });
   checkedIn = Math.round(performance.now() - began);
@@ -270,7 +290,11 @@ async function load() {
   $("health").classList.toggle("alert", !!count);
   $("health").innerHTML = icon("clock") + "Verificado a las " + stamp;
   trackIncidents();
-  $("work").hidden = false;
+  $("nav-ready").textContent = number(audit.ready.length);
+  $("nav-orders").textContent = number(data.length);
+  $("ss-atlas").hidden = false;
+  mission.sync(byId, issues, audit);
+  $("work").hidden = section === "mision";
   chosen.clear();
   render();
 }
@@ -299,18 +323,25 @@ function trackIncidents() {
 function setupSection() {
   section = Object.hasOwn(titles, location.hash.slice(1))
     ? location.hash.slice(1)
-    : "solicitudes";
+    : "mision";
   document.querySelectorAll("nav a").forEach((link) => {
     if (link.hash === "#" + section) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
   $("heading").textContent = titles[section];
-  // El banner grande solo acompaña a Solicitudes; el resto usa una cabecera compacta.
-  $("desk").classList.toggle("compact", section !== "solicitudes");
+  $("desk").classList.toggle("compact", section !== "mision");
+  $("work").hidden = section === "mision" || !audit;
   document.title = titles[section] + " · SantaShield";
   $("report").hidden = true;
-  Object.assign(filter, { page: 1, state: "", country: "", search: "", check: "" });
+  Object.assign(filter, {
+    page: 1,
+    state: "",
+    country: "",
+    search: "",
+    check: "",
+  });
   chosen.clear();
+  renderBatchBar();
 }
 
 function sectionRows() {
@@ -368,7 +399,7 @@ function checkFilter(rows) {
   }</div>`;
 }
 function render() {
-  if (!audit) return;
+  if (!audit || section === "mision") return;
   const orders = section === "solicitudes",
     dispatch = section === "despacho";
   const rows = sectionRows();
@@ -442,7 +473,12 @@ function renderBoard() {
           <p>${escape(breakdown(list))}. La referencia protegida conserva la última versión autorizada de cada pedido.</p></div>
         ${
           session.admin && recoverable
-            ? action("restore-all", "Restaurar " + number(recoverable), "shield", "primary")
+            ? action(
+                "restore-all",
+                "Restaurar " + number(recoverable),
+                "shield",
+                "primary",
+              )
             : ""
         }
       </div>`
@@ -560,7 +596,9 @@ function renderHistory() {
       list.length
         ? `<ol class="timeline">${list
             .map(
-              (entry) => `<li class="${escape(entry.kind)}"><span class="mark" aria-hidden="true"></span>
+              (
+                entry,
+              ) => `<li class="${escape(entry.kind)}"><span class="mark" aria-hidden="true"></span>
               <div><div class="entry-head"><b>${escape(kindLabels[entry.kind] || entry.kind)}</b><time datetime="${escape(entry.at)}">${escape(when(entry.at))}</time></div>
               <p>${escape(entry.text)}</p></div></li>`,
             )
@@ -636,8 +674,14 @@ function issueCells(row) {
   let fields, before, after;
   if (row.type === "modified") {
     fields = row.fields.map(fieldName);
-    before = lines(row.fields.map((f) => display(row.expected?.[f])), "good");
-    after = lines(row.fields.map((f) => display(row.actual?.[f])), "bad");
+    before = lines(
+      row.fields.map((f) => display(row.expected?.[f])),
+      "good",
+    );
+    after = lines(
+      row.fields.map((f) => display(row.actual?.[f])),
+      "bad",
+    );
   } else {
     fields = ["Registro completo"];
     before =
@@ -660,7 +704,9 @@ function renderRow(row) {
   const open = `<tr class="${issue ? "problem" : chosen.has(id) ? "selected" : ""}">`;
   if (section === "integridad") {
     const note =
-      row.type === "unexpected" ? "<small>Requiere revisión manual</small>" : "";
+      row.type === "unexpected"
+        ? "<small>Requiere revisión manual</small>"
+        : "";
     return (
       open +
       (session.admin ? checkCell(id, selectable(row)) : "") +
@@ -672,7 +718,8 @@ function renderRow(row) {
   const status = statuses.find(([name]) => name === row.estado_entrega);
   const label = issue
     ? dispatch
-      ? pill("Se retendrá", "alarm") + `<small>${escape(heldReason(issue))}</small>`
+      ? pill("Se retendrá", "alarm") +
+        `<small>${escape(heldReason(issue))}</small>`
       : pill(incident[issue.type], "alarm")
     : dispatch
       ? pill("Coincide", "ready")
@@ -833,7 +880,13 @@ function modal(
   dialog.scrollTop = 0;
 }
 function resetFilters() {
-  Object.assign(filter, { page: 1, search: "", country: "", state: "", check: "" });
+  Object.assign(filter, {
+    page: 1,
+    search: "",
+    country: "",
+    state: "",
+    check: "",
+  });
 }
 
 function editOrder(original) {
@@ -944,15 +997,14 @@ function report(title, detail, warn = false) {
   block.classList.toggle("warn", warn);
   block.hidden = false;
   block.innerHTML = `<div class="row"><h3>${escape(title)}</h3>${iconAction("dismiss", "Cerrar resultado", "close")}</div>${detail}`;
-  block.scrollIntoView({ block: "nearest" });
+  if (section !== "mision") block.scrollIntoView({ block: "nearest" });
 }
 function listIds(label, ids) {
   return ids.length
     ? `<p><b>${label}</b> · ${ids.map(escape).join(", ")}</p>`
     : "";
 }
-function confirmBatch(dispatch) {
-  const ids = Array.from(chosen);
+function confirmBatch(dispatch, ids = Array.from(chosen)) {
   if (!ids.length || ids.length > batchLimit) return;
   if (!dispatch) {
     confirmRecovery(ids, "Recuperar solicitudes");
@@ -965,55 +1017,73 @@ function confirmBatch(dispatch) {
       ${
         held.length
           ? `<div class="bad"><small>Se retendrían · ${number(held.length)}</small><ul>${held
-              .map((id) => `<li><b>${escape(id)}</b> · ${escape(heldReason(issues.get(id)))}</li>`)
+              .map(
+                (id) =>
+                  `<li><b>${escape(id)}</b> · ${escape(heldReason(issues.get(id)))}</li>`,
+              )
               .join("")}</ul></div>`
           : ""
       }
     </div>
     <p class="fine">Previsión según la verificación de las ${stamp}. Al confirmar, el servidor vuelve a comprobar cada pedido contra la referencia.</p>`;
-  modal(
-    "Despachar lote",
-    preview,
-    "Confirmar despacho",
-    () =>
-      run("Verificando y despachando el lote…", async () => {
-        const { sent, held, skipped } = await api("/dispatch", "POST", { ids });
-        dialog.close();
-        resetFilters();
-        await load();
-        const column = (tone, title, items) =>
-          `<div class="${tone}"><small>${title}</small><strong>${number(items.length)}</strong>${
-            items.length ? `<ul>${items.join("")}</ul>` : ""
-          }</div>`;
-        report(
-          `Despacho · ${countLabel(sent.length, "enviado")} · ${countLabel(held.length, "retenido")}`,
-          `<div class="outcome">
-            ${column("good", "Enviados", sent.map((id) => `<li><b>${escape(id)}</b></li>`))}
-            ${column("bad", "Retenidos", held.map((h) => `<li><b>${escape(h.id)}</b> · ${escape(h.reason)}</li>`))}
-            ${column("", "Omitidos", skipped.map((id) => `<li><b>${escape(id)}</b> · ya no estaba listo</li>`))}
+  modal("Despachar lote", preview, "Confirmar despacho", () =>
+    run("Verificando y despachando el lote…", async () => {
+      const { sent, held, skipped } = await api("/dispatch", "POST", { ids });
+      dialog.close();
+      resetFilters();
+      await load();
+      animateDispatch(sent);
+      const column = (tone, title, items) =>
+        `<div class="${tone}"><small>${title}</small><strong>${number(items.length)}</strong>${
+          items.length ? `<ul>${items.join("")}</ul>` : ""
+        }</div>`;
+      report(
+        `Despacho · ${countLabel(sent.length, "enviado")} · ${countLabel(held.length, "retenido")}`,
+        `<div class="outcome">
+            ${column(
+              "good",
+              "Enviados",
+              sent.map((id) => `<li><b>${escape(id)}</b></li>`),
+            )}
+            ${column(
+              "bad",
+              "Retenidos",
+              held.map(
+                (h) => `<li><b>${escape(h.id)}</b> · ${escape(h.reason)}</li>`,
+              ),
+            )}
+            ${column(
+              "",
+              "Omitidos",
+              skipped.map(
+                (id) => `<li><b>${escape(id)}</b> · ya no estaba listo</li>`,
+              ),
+            )}
           </div>` +
-            (held.length
-              ? `<div class="group">${action("inspect", "Revisar integridad", "shield")}</div>`
-              : ""),
-          held.length > 0,
-        );
-        remember(
-          "dispatched",
-          [
-            sent.length && `${countLabel(sent.length, "enviado")} (${sent.join(", ")})`,
-            held.length && `${countLabel(held.length, "retenido")} (${held.map((h) => h.id).join(", ")})`,
-            skipped.length && `${countLabel(skipped.length, "omitido")}`,
-          ]
-            .filter(Boolean)
-            .join(" · "),
-        );
-        renderHistory();
-        notify(
-          countLabel(sent.length, "pedido enviado", "pedidos enviados") +
-            (held.length ? " · " + countLabel(held.length, "retenido") : ""),
-          held.length ? "warn" : "ok",
-        );
-      }),
+          (held.length
+            ? `<div class="group">${action("inspect", "Revisar integridad", "shield")}</div>`
+            : ""),
+        held.length > 0,
+      );
+      remember(
+        "dispatched",
+        [
+          sent.length &&
+            `${countLabel(sent.length, "enviado")} (${sent.join(", ")})`,
+          held.length &&
+            `${countLabel(held.length, "retenido")} (${held.map((h) => h.id).join(", ")})`,
+          skipped.length && `${countLabel(skipped.length, "omitido")}`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      );
+      renderHistory();
+      notify(
+        countLabel(sent.length, "pedido enviado", "pedidos enviados") +
+          (held.length ? " · " + countLabel(held.length, "retenido") : ""),
+        held.length ? "warn" : "ok",
+      );
+    }),
   );
 }
 
@@ -1085,7 +1155,11 @@ function recoverIds(ids) {
     notify(
       clean
         ? `${countLabel(repaired.length, "registro restaurado", "registros restaurados")} · integridad confirmada`
-        : countLabel(issues.size, "diferencia pendiente", "diferencias pendientes"),
+        : countLabel(
+            issues.size,
+            "diferencia pendiente",
+            "diferencias pendientes",
+          ),
       clean ? "ok" : "warn",
     );
   });
@@ -1110,7 +1184,9 @@ function simulation(reset) {
         );
         dialog.close();
         resetFilters();
+        $("report").hidden = true;
         await load();
+        if (section === "mision") return;
         if (reset) {
           report(
             "Lote de ensayo reiniciado",
@@ -1124,7 +1200,10 @@ function simulation(reset) {
           <div class="group">${action("trial-link", "Probar despacho", "truck", "primary")}</div>`,
             true,
           );
-          notify("Incidente simulado · " + countLabel(issues.size, "diferencia"), "warn");
+          notify(
+            "Incidente simulado · " + countLabel(issues.size, "diferencia"),
+            "warn",
+          );
         }
       }),
     { danger: true },
@@ -1194,7 +1273,10 @@ function onAction(target) {
       const ids = currentRows().rows.filter(selectable).map(rowId);
       if (ids.every((i) => chosen.has(i))) ids.forEach((i) => chosen.delete(i));
       else if (new Set([...chosen, ...ids]).size > batchLimit)
-        notify(`Puedes seleccionar hasta ${batchLimit} pedidos por lote.`, "warn");
+        notify(
+          `Puedes seleccionar hasta ${batchLimit} pedidos por lote.`,
+          "warn",
+        );
       else ids.forEach((i) => chosen.add(i));
       renderRows();
       break;
@@ -1299,6 +1381,117 @@ $("logout").onclick = async () => {
   }
 };
 
+function setupFullscreen() {
+  const button = $("full");
+  button.hidden = !document.fullscreenEnabled;
+  button.onclick = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      notify("El navegador no permitió la pantalla completa.", "warn");
+    }
+  };
+  document.addEventListener("fullscreenchange", () => {
+    const active = !!document.fullscreenElement;
+    button.title = active ? "Salir de pantalla completa" : "Pantalla completa";
+    button.setAttribute("aria-label", button.title);
+    button.innerHTML = icon(active ? "collapse" : "expand");
+  });
+}
+
+function animateDispatch(sent) {
+  if (!sent.length) return;
+  if (section === "mision") window.scrollTo(0, 0);
+  if ($("ss-atlas").getBoundingClientRect().bottom > 0) {
+    // El servidor ya confirmó el despacho. La navegación sigue disponible durante el vuelo.
+    void mission.fly(sent);
+  }
+}
+
+function executeMission(label, change, step) {
+  run(label, async () => {
+    $("report").hidden = true;
+    const result = await change();
+    if (step === 3) remember("recovered", trial.slice(0, 2).join(", "));
+    if (result?.sent)
+      remember(
+        "dispatched",
+        countLabel(result.sent.length, "enviado") +
+          " · " +
+          result.sent.join(", "),
+      );
+    await load();
+    if (result?.sent) animateDispatch(result.sent);
+  });
+}
+
+function openCargo({ routes, index, cargo, focus }) {
+  const options = routes
+    .map(
+      (route) =>
+        `<option value="${route.index}" ${route.index === index ? "selected" : ""}>${escape(route.name)}</option>`,
+    )
+    .join("");
+  modal(
+    "Carga del trineo",
+    `
+  <label class="cargo-route">Destino<select id="cargo-city">${options}</select></label>
+  <div class="row cargo-totals" aria-live="polite" id="cargo-count"></div>
+  <div id="cargo-list"></div>
+  <p class="fine">Hasta ${batchLimit} pedidos por viaje. Los retenidos se revisan en <a href="#integridad">Integridad</a>.</p>`,
+    "Revisar despacho",
+    (form) => {
+      const ids = new FormData(form).getAll("cargo");
+      if (ids.length && ids.length <= batchLimit) confirmBatch(true, ids);
+    },
+    { wide: true },
+  );
+  dialog.querySelector(".fine a").onclick = () => dialog.close();
+  const list = $("cargo-list");
+  const submit = dialog.querySelector('[type="submit"]');
+  function show(dest) {
+    const ids = cargo(dest);
+    const held = ids.filter((id) => issues.has(id)).length;
+    list.innerHTML =
+      ids
+        .map((id) => {
+          const issue = issues.get(id);
+          const row = issue?.expected || byId.get(id);
+          return `<label class="parcel">
+       <input type="checkbox" name="cargo" value="${escape(id)}" ${issue ? "disabled" : ""}/>
+       <span><b>${escape(row?.nombre)} · ${escape(row?.ciudad)}</b><small>${escape(id)} · ${escape(row?.regalo)} × ${escape(row?.cantidad)}</small></span>
+       ${issue ? `<strong>${escape(heldReason(issue))}</strong>` : ""}
+     </label>`;
+        })
+        .join("") || "<p>No hay pedidos pendientes para este destino.</p>";
+    list.scrollTop = 0;
+    function count() {
+      const total = list.querySelectorAll(":checked").length;
+      $("cargo-count").textContent = [
+        countLabel(ids.length - held, "disponible"),
+        countLabel(held, "retenido"),
+        countLabel(total, "seleccionado"),
+      ].join(" · ");
+      submit.disabled = !total || total > batchLimit;
+      submit.textContent = total
+        ? "Revisar despacho (" + total + ")"
+        : "Revisar despacho";
+      list.querySelectorAll("input:not(:checked)").forEach((input) => {
+        input.disabled = issues.has(input.value) || total >= batchLimit;
+      });
+    }
+    list.onchange = count;
+    count();
+  }
+  $("cargo-city").onchange = (event) => {
+    const dest = Number(event.target.value);
+    focus(dest);
+    show(dest);
+  };
+  show(index);
+}
+
 async function start() {
   try {
     session = await init();
@@ -1320,6 +1513,14 @@ async function start() {
   $("role").textContent = session.admin ? "Administrador" : "Operador";
   $("avatar").textContent = session.user.slice(0, 2).toUpperCase();
   $("logout").hidden = session.local;
+  mission = createMission({
+    trial,
+    session,
+    execute: executeMission,
+    simulation,
+    openCargo,
+  });
+  setupFullscreen();
   setupSection();
   window.addEventListener("hashchange", () => {
     if (dialog.open) dialog.close();
