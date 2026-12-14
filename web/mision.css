@@ -586,7 +586,7 @@
   display: none;
 }
 #desk.compact .stage {
-  height: 154px;
+  height: 210px;
   border-bottom: 1px solid var(--line);
 }
 #ss-atlas .section-title {
@@ -673,7 +673,7 @@
     min-height: clamp(270px, 68vw, 380px);
   }
   #desk.compact .stage {
-    height: 124px;
+    height: 150px;
   }
   #sleigh span {
     font-size: 11px;

@@ -2,8 +2,11 @@
 
 from core import (
     ID, ID_PATTERN, READY, Conflict, Rejected, active, batch, commit, endpoint,
-    fetch, guarded, is_admin, public, scan, tables,
+    fetch, guarded, is_admin, log_change, public, scan, tables,
 )
+import merkle
+
+TRIAL = ("NAV-0001", "NAV-0013", "NAV-0014")
 
 
 def audit():
@@ -41,6 +44,8 @@ def audit():
         "total": len(rows), "expected": expected_count, "matching": matching,
         "issues": issues, "ready": ready,
         "nextId": f"NAV-{number:04d}" if number < 100000000 else None,
+        # Evidencia compacta: dos raíces de Merkle sobre el mismo corte de datos.
+        "merkle": merkle.summary(rows, reference, focus=TRIAL),
     }
 
 
@@ -63,6 +68,8 @@ def recover(ids):
         # Comprobar la escritura con lectura consistente antes de darla por buena.
         verified = fetch(ops, code) == expected and fetch(ref, code) == expected
         result["repaired" if verified else "conflicts"].append(code)
+        log_change("recuperacion", code, current, expected, tabla="operativa",
+                   resultado="reparado" if verified else "conflicto")
     return result
 
 

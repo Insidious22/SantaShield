@@ -1,7 +1,7 @@
 """Ensayo acotado al dataset ficticio. No tiene acceso a la referencia."""
 import os
 
-from core import READY, Conflict, Rejected, body_of, commit, endpoint, fetch, guarded, is_admin
+from core import READY, Conflict, Rejected, body_of, commit, endpoint, fetch, guarded, is_admin, log_change
 
 
 @endpoint
@@ -21,4 +21,6 @@ def handler(route, event, claims):
         raise Conflict("El regalo de NAV-0001 ya es carbón. Revisa primero la integridad.")
     modified = {**one, "regalo": {"S": "Carbón"}}
     commit(guarded("Put", ops, first, one, modified), guarded("Delete", ops, second, two))
+    log_change("sabotaje_simulado", first, one, modified, tabla="operativa")
+    log_change("sabotaje_simulado", second, two, None, tabla="operativa")
     return {"ok": True}

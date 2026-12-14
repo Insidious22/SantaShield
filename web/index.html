@@ -7,9 +7,10 @@
     <meta name="theme-color" content="#092d38" />
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./mision.css" />
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <script defer src="./mapa-vendor.js"></script>
     <script src="./app.js" type="module"></script>
+    <script src="./detalles.js" defer></script>
   </head>
   <body>
     <svg
@@ -396,6 +397,7 @@
                   <span data-icon="refresh"></span>
                 </button>
               </div>
+              <p class="scene-note" id="scene-note"></p>
             </div>
             <div class="count">
               <div class="cap">Cartas íntegras</div>
@@ -533,6 +535,12 @@
             <div id="listing"></div>
             <div id="pages" class="pages"></div>
           </section>
+          <section
+            id="integrity-detail"
+            class="board"
+            aria-label="Pruebas de integridad"
+            hidden
+          ></section>
           <section
             id="history"
             class="panel history"

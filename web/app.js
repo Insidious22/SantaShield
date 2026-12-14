@@ -290,6 +290,7 @@ async function load() {
   $("health").classList.toggle("alert", !!count);
   $("health").innerHTML = icon("clock") + "Verificado a las " + stamp;
   trackIncidents();
+  trackChanges();
   $("nav-ready").textContent = number(audit.ready.length);
   $("nav-orders").textContent = number(data.length);
   $("ss-atlas").hidden = false;
@@ -422,11 +423,14 @@ function render() {
     countUp($("stats"));
   }
   renderBoard();
+  renderDetail();
   renderDispatchBoard();
   renderHistory();
+  sceneNote();
   let heading, buttons;
   if (orders) {
-    heading = "<h2>Solicitudes</h2>";
+    heading = `<div><h2>Cartas recibidas</h2>
+      <p>Toca una fila para editarla. Cada cambio guardado se autoriza también en la referencia.</p></div>`;
     buttons = action("create", "Nueva solicitud", "plus", "primary");
   } else if (dispatch) {
     heading = `<div><h2>Pedidos listos para envío</h2>
@@ -470,7 +474,9 @@ function renderBoard() {
         <span class="state-icon">${icon("alarm")}</span>
         <div class="state-copy"><small>Incidente detectado</small>
           <h2>${countLabel(list.length, "registro afectado", "registros afectados")}</h2>
-          <p>${escape(breakdown(list))}. La referencia protegida conserva la última versión autorizada de cada pedido.</p></div>
+          <p>${escape(breakdown(list))}. La referencia protegida conserva la última versión autorizada de cada pedido.</p>
+          <div class="meter alert" role="img" aria-label="${Math.floor(ratio * 1000) / 10} % coincide"><span style="width:${ratio * 100}%"></span></div>
+          <p class="state-meta">${number(audit.matching)} de ${number(audit.expected)} cartas coinciden con la referencia</p></div>
         ${
           session.admin && recoverable
             ? action(
@@ -486,8 +492,19 @@ function renderBoard() {
         <span class="state-icon">${icon("check")}</span>
         <div class="state-copy"><small>Sistema íntegro</small>
           <h2>${counter("state-ok", audit.matching)} / ${number(audit.expected)} coinciden</h2>
-          <p>Cada registro activo de la tabla operativa es idéntico a su versión autorizada en la referencia.</p></div>
+          <p>Cada registro activo de la tabla operativa es idéntico a su versión autorizada en la referencia.</p>
+          <div class="meter" role="img" aria-label="100 % coincide"><span style="width:100%"></span></div></div>
       </div>`;
+  board.innerHTML = `${state}
+    ${incidentFlow()}`;
+  countUp(board);
+}
+
+// Pruebas debajo de la tabla: árbol de Merkle, registro antes / después y servicios.
+function renderDetail() {
+  const detail = $("integrity-detail");
+  detail.hidden = section !== "integridad";
+  if (detail.hidden) return;
   const services = session.local
     ? ["Ensayo local", "Lambda (mismos manejadores)", "DynamoDB en memoria ×2"]
     : [
@@ -497,34 +514,309 @@ function renderBoard() {
         "DynamoDB operativa",
         "DynamoDB referencia",
       ];
-  board.innerHTML = `${state}
-    <div class="cards">
-      <article class="card">
-        <small>Registros verificados</small>
-        <strong>${counter("card-match", audit.matching)}<span class="of"> / ${number(audit.expected)}</span></strong>
-        <div class="meter ${list.length ? "alert" : ""}" role="img" aria-label="${Math.floor(ratio * 1000) / 10} % coincide"><span style="width:${ratio * 100}%"></span></div>
-        <p>${number(audit.total)} en la tabla operativa</p>
-      </article>
-      <article class="card">
-        <small>Diferencias</small>
-        <strong class="${list.length ? "bad" : ""}">${counter("card-issues", list.length)}</strong>
-        <p>${countLabel(count("modified"), "modificada")} · ${countLabel(count("missing"), "eliminada")}${count("unexpected") ? " · " + countLabel(count("unexpected"), "sin referencia", "sin referencia") : ""}</p>
-      </article>
-      <article class="card">
-        <small>Última verificación</small>
-        <strong class="mono">${stamp}</strong>
-        <p>Comparación completa en ${number(checkedIn)} ms</p>
-      </article>
-      <article class="card">
-        <small>Punto de restauración</small>
-        <strong class="small">PITR activo</strong>
-        <p>DynamoDB guarda copias continuas de la referencia durante 35 días.</p>
-      </article>
-    </div>
-    <div class="services"><small>Respondieron en la última verificación</small>
+  detail.innerHTML = `${merklePanel(audit.merkle)}
+    ${changeLog()}
+    <div class="services"><small>Comparación completa en ${number(checkedIn)} ms · PITR activo en la referencia (35 días) · Respondieron</small>
       ${services.map((name) => `<span class="service">${escape(name)}</span>`).join("")}
     </div>`;
-  countUp(board);
+  verifyRoutes(detail, audit.merkle);
+}
+
+function sceneNote() {
+  const note = $("scene-note");
+  const count = (state) =>
+    data.filter((row) => row.estado_entrega === state).length;
+  const held = audit.ready.filter((id) => issues.has(id)).length;
+  const tree = audit.merkle;
+  const text =
+    section === "solicitudes"
+      ? `${number(data.length)} cartas · ${number(count("Pendiente"))} pendientes · ${number(count("Listo para envio"))} listas para envío`
+      : section === "despacho"
+        ? `${number(audit.ready.length)} listas para envío · ${held ? countLabel(held, "se retendría", "se retendrían") : "todas pasan la verificación"}`
+        : !tree
+          ? "Estrella gris · verificación pendiente"
+          : tree.match
+            ? "Estrella dorada · las raíces de Merkle coinciden"
+            : `Estrella roja · ${countLabel(tree.different.length, "carta no coincide", "cartas no coinciden")}`;
+  const [first, ...rest] = text.split(" · ");
+  note.innerHTML =
+    escape(first) +
+    (rest.length ? `<span class="note-more"> · ${escape(rest.join(" · "))}</span>` : "");
+  const alert =
+    (section === "integridad" && !!tree && !tree.match) ||
+    (section === "despacho" && held > 0);
+  note.className = alert ? "scene-note alert" : "scene-note";
+}
+
+// Registro antes / después: guarda en este navegador el valor autorizado y el
+// valor alterado de cada carta afectada, y la hora en que se restauró.
+const changeKey = "santashield.registro";
+const show = (value) =>
+  value === null || value === undefined || value === "" ? "—" : String(value);
+function describe(row) {
+  if (!row) return "—";
+  return [
+    [row.nombre, row.apellido].filter(Boolean).join(" "),
+    row.regalo && row.regalo + (row.cantidad ? " ×" + row.cantidad : ""),
+    row.estado_entrega && (stateNames.get(row.estado_entrega) || row.estado_entrega),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+const stateNames = new Map(statuses.map(([key, name]) => [key, name]));
+function trackChanges() {
+  const now = new Date().toISOString();
+  const log = store.get(changeKey, []);
+  const open = new Set(
+    log.filter((entry) => !entry.restoredAt).map((e) => e.type + ":" + e.id),
+  );
+  const routes = new Map((audit.merkle?.routes || []).map((r) => [r.id, r]));
+  const current = new Set();
+  const fresh = [];
+  for (const issue of audit.issues) {
+    const key = issue.type + ":" + issue.id;
+    current.add(key);
+    if (open.has(key)) continue;
+    const route = routes.get(issue.id);
+    const fields =
+      issue.type === "modified"
+        ? issue.fields.map((field) => ({
+            field,
+            before: show(issue.expected?.[field]),
+            after: show(issue.actual?.[field]),
+          }))
+        : [
+            {
+              field: "registro",
+              before: describe(issue.expected),
+              after:
+                issue.type === "missing"
+                  ? "Eliminado de la tabla operativa"
+                  : describe(issue.actual),
+            },
+          ];
+    fresh.push({
+      id: issue.id,
+      type: issue.type,
+      name: describe(issue.expected || issue.actual).split(" · ")[0],
+      fields,
+      detectedAt: now,
+      leafBefore: route?.expectedLeaf || null,
+      leafAfter: route?.leaf || null,
+      rootAfter: audit.merkle?.root || null,
+      rootExpected: audit.merkle?.expectedRoot || null,
+      compared: audit.merkle?.compared ?? null,
+    });
+  }
+  for (const entry of log)
+    if (!entry.restoredAt && !current.has(entry.type + ":" + entry.id))
+      entry.restoredAt = now;
+  store.set(changeKey, [...fresh, ...log].slice(0, 40));
+}
+function changeLog() {
+  const log = store.get(changeKey, []);
+  if (!log.length) return "";
+  const rows = log
+    .slice(0, 10)
+    .flatMap((entry) =>
+      entry.fields.map(
+        (change) => `<tr class="${entry.restoredAt ? "restored" : "open"}">
+        <td class="mono">${clock(new Date(entry.detectedAt))}</td>
+        <td><b class="mono">${escape(entry.id)}</b><small>${escape(entry.name || "")}</small></td>
+        <td>${escape(labels[change.field] || (change.field === "registro" ? "Registro completo" : change.field))}</td>
+        <td class="before">${escape(change.before)}</td>
+        <td class="after">${escape(change.after)}</td>
+        <td>${
+          entry.restoredAt
+            ? `<span class="log-ok">${icon("check")}Restaurado ${clock(new Date(entry.restoredAt))}</span>`
+            : `<span class="log-open">${icon("alarm")}Pendiente</span>`
+        }</td>
+      </tr>`,
+      ),
+    )
+    .join("");
+  return `<section class="change-log">
+    <div class="log-head"><small>Registro antes / después</small>
+      <h3>Qué cambió en cada carta</h3>
+      <p>Antes = versión autorizada en la referencia. Después = lo que quedó en la tabla operativa. Se guarda en este navegador.</p></div>
+    <div class="log-table"><table>
+      <thead><tr><th>Detectado</th><th>Carta</th><th>Campo</th><th>Antes</th><th>Después</th><th>Estado</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+  </section>`;
+}
+
+// Recorrido animado del incidente: de la carta autorizada a su recuperación.
+let flowPlayed = "";
+function incidentFlow() {
+  const log = store.get(changeKey, []);
+  const active = audit.issues.length > 0;
+  const latest = log.length ? log.filter((e) => e.detectedAt === log[0].detectedAt) : [];
+  const restored =
+    !active &&
+    latest.length > 0 &&
+    latest.every((e) => e.restoredAt) &&
+    Date.now() - new Date(latest[0].restoredAt).getTime() < 60 * 60 * 1000;
+  if (!active && !restored) return "";
+  const group = active ? log.filter((e) => !e.restoredAt) : latest;
+  const tree = audit.merkle;
+  const first = group[0] || {};
+  const detected = first.detectedAt ? new Date(first.detectedAt) : null;
+  const fixed = restored ? new Date(latest[0].restoredAt) : null;
+  const at = (date) => (date ? `<time class="flow-time">${clock(date)}</time>` : "");
+  const hash = (hex) => (hex ? escape(hex.slice(0, 8)) : "—");
+  const modified = group.filter((e) => e.type === "modified");
+  const missing = group.filter((e) => e.type === "missing");
+  const odd = group.filter((e) => e.type === "unexpected");
+  const lost = (e) => e.fields[0] || { field: "", before: "", after: "" };
+  // Fichas visuales de cada paso, con los datos reales del registro.
+  const giftChip = (label) => `<span class="fx gift">🎁 ${escape(label)}</span>`;
+  const coalChip = (label) => `<span class="fx coal">${escape(label)}</span>`;
+  const arrow = '<span class="fx-arrow">→</span>';
+  const authorized = modified.length
+    ? modified.map((e) => `<span class="fx-row"><b class="fx-id">${escape(e.id)}</b>${giftChip(lost(e).before)}</span>`).join("")
+    : `<span class="fx-row">${giftChip("Versión autorizada")}</span>`;
+  const sabotage = [
+    ...modified.map(
+      (e) =>
+        `<span class="fx-row"><b class="fx-id">${escape(e.id)}</b>${giftChip(lost(e).before)}${arrow}${coalChip(lost(e).after)}</span>`,
+    ),
+    ...missing.map((e) => `<span class="fx-row"><b class="fx-id">${escape(e.id)}</b><span class="fx torn">✉ Eliminada</span></span>`),
+    ...odd.map((e) => `<span class="fx-row"><b class="fx-id">${escape(e.id)}</b><span class="fx torn">Sin referencia</span></span>`),
+  ].join("");
+  const ref = first.rootExpected || tree?.expectedRoot;
+  const ops = active ? tree?.root : first.rootAfter;
+  const stars = `<span class="fx-row"><span class="fx star ok">★ ${hash(ref)}</span><span class="fx-arrow">≠</span><span class="fx star bad">★ ${hash(ops)}</span></span>
+    ${restored ? `<span class="fx-row"><span class="fx star ok">★ ${hash(tree?.root)}</span><span class="fx-arrow">=</span><span class="fx star ok">★ ${hash(tree?.expectedRoot)}</span></span>` : ""}`;
+  const shipped = store
+    .get(historyKey, [])
+    .filter((entry) => entry.kind === "dispatched" && detected && new Date(entry.at) >= detected && (!fixed || new Date(entry.at) <= fixed))
+    .pop();
+  const boxes =
+    group
+      .map((e) => `<span class="fx box held" title="Retenida">🔒 ${escape(e.id)}</span>`)
+      .join("") + '<span class="fx box ok">✓ El resto sale</span>';
+  const recovery = restored
+    ? modified
+        .map((e) => `<span class="fx-row">${coalChip(lost(e).after)}${arrow}${giftChip(lost(e).before)}</span>`)
+        .concat(missing.map((e) => `<span class="fx-row"><span class="fx torn">✉ ${escape(e.id)}</span>${arrow}${giftChip("Restaurada")}</span>`))
+        .join("")
+    : '<span class="fx-row"><span class="fx wait">Pendiente de restaurar</span></span>';
+  const steps = [
+    ["gift", "Carta autorizada", "Referencia protegida", authorized, "ok", ""],
+    ["box", "Tabla operativa", "La copia que usa el taller", `<span class="fx-row"><span class="fx table">${number(audit.expected)} cartas</span></span>`, "ok", ""],
+    ["alarm", "Sabotaje", "Alguien alteró la tabla operativa", sabotage, restored ? "done-bad" : "bad", at(detected)],
+    ["star", "Detección", tree ? `Merkle · ${countLabel(first.compared ?? tree.compared, "nodo comparado", "nodos comparados")}` : "Comparación con la referencia", stars, active ? "bad" : "ok", at(detected)],
+    ["truck", "Despacho", shipped ? escape(shipped.text) : "Las alteradas no salen", boxes, "ok", shipped ? at(new Date(shipped.at)) : ""],
+    ["shield", "Recuperación", restored ? "Restaurado desde la referencia" : "Usa Restaurar arriba", recovery, restored ? "ok" : "wait", at(fixed)],
+  ];
+  const seconds = fixed && detected ? Math.max(0, Math.round((fixed - detected) / 1000)) : 0;
+  const lasted = seconds < 60 ? `${seconds} s` : `${Math.round(seconds / 60)} min`;
+  const summary = restored
+    ? `Resuelto en ${lasted} · ${countLabel(group.length, "carta afectada", "cartas afectadas")} · 0 pérdidas`
+    : `En curso desde las ${detected ? clock(detected) : stamp} · ${countLabel(group.length, "carta afectada", "cartas afectadas")}`;
+  const key = (active ? "a:" : "r:") + (first.detectedAt || "");
+  const play = key !== flowPlayed && !calm.matches;
+  flowPlayed = key;
+  return `<section class="incident-flow ${active ? "alert" : "ok"} ${play ? "play" : "static"}" aria-label="Recorrido del incidente">
+    <div class="flow-head"><div><small>Recorrido del incidente</small>
+      <h3>${active ? "Así se alteraron las cartas" : "Incidente resuelto de principio a fin"}</h3>
+      <p class="flow-summary ${active ? "bad" : "ok"}">${summary}</p></div>
+      <button type="button" class="flow-replay" ${calm.matches ? "hidden" : ""}>${icon("refresh")}Repetir recorrido</button></div>
+    <ol>${steps
+      .map(
+        ([ico, title, text, viz, tone, time], i) => `<li class="${tone}" style="--i:${i}">
+        <span class="flow-dot">${icon(ico)}</span>
+        <b>${title}</b>${time}<p>${text}</p><div class="fx-box">${viz}</div></li>`,
+      )
+      .join("")}<span class="flow-token" aria-hidden="true"></span></ol>
+  </section>`;
+}
+// Repetir recorrido: vuelve a reproducir la animación sin simular otro incidente.
+document.addEventListener("click", (event) => {
+  const button = event.target.closest?.(".flow-replay");
+  if (!button) return;
+  const flow = button.closest(".incident-flow");
+  flow.classList.remove("play", "static");
+  void flow.offsetWidth;
+  flow.classList.add("play");
+});
+
+// Árbol de Merkle (docs/propuesta-santashield.md): la estrella es la raíz.
+const shortHash = (hex) => hex.slice(0, 10) + "…" + hex.slice(-6);
+function merklePanel(tree) {
+  if (!tree)
+    return `<section class="merkle pending"><div class="merkle-head"><span class="merkle-star">★</span>
+      <div><small>Árbol de Merkle · estrella</small><h3>Verificación pendiente</h3>
+      <p>El servidor todavía no publica las raíces. La comparación campo a campo sigue activa.</p></div></div></section>`;
+  const routes = tree.routes
+    .map((route) => {
+      const same = route.leaf === route.expectedLeaf;
+      return `<li class="${same ? "ok" : "bad"}" data-route="${escape(route.id)}">
+        <b>${escape(route.id)}</b>
+        <span>hoja ${number(route.slot + 1)} · rama ${route.branch + 1} de 8</span>
+        <span>${same ? "Hoja igual a la autorizada" : "Hoja distinta de la autorizada"}</span>
+        <span class="proof">Comprobando ruta de ${tree.depth} huellas…</span>
+      </li>`;
+    })
+    .join("");
+  return `<section class="merkle ${tree.match ? "ok" : "alert"}">
+    <div class="merkle-head"><span class="merkle-star">★</span>
+      <div><small>Árbol de Merkle · estrella</small>
+        <h3>${tree.match ? "Las dos raíces coinciden" : "Las raíces difieren"}</h3>
+        <p>${number(tree.leaves)} hojas · ${tree.depth} niveles · ${escape(tree.algorithm)}</p></div></div>
+    <dl class="merkle-roots">
+      <div><dt>Raíz operativa</dt><dd class="mono" title="${tree.root}">${shortHash(tree.root)}</dd></div>
+      <div><dt>Raíz autorizada</dt><dd class="mono" title="${tree.expectedRoot}">${shortHash(tree.expectedRoot)}</dd></div>
+    </dl>
+    <p class="merkle-walk">${
+      tree.match
+        ? "Con raíces iguales no hace falta descender: un solo nodo comparado."
+        : `Se descendió solo por las ramas distintas: ${number(tree.compared)} nodos comparados de ${number(tree.leaves * 2 - 1)}. Ramas afectadas: ${tree.branches.map((b) => b + 1).join(", ")} de 8. Cartas: ${tree.different.map(escape).join(", ")}.`
+    }</p>
+    <ul class="merkle-routes">${routes}</ul>
+  </section>`;
+}
+async function digest(bytes) {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+}
+const fromHex = (hex) => Uint8Array.from(hex.match(/../g), (b) => parseInt(b, 16));
+const toHex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+async function climb(leafHex, slot, path) {
+  let current = fromHex(leafHex),
+    index = slot;
+  for (const siblingHex of path) {
+    const sibling = fromHex(siblingHex);
+    const pair = index & 1 ? [sibling, current] : [current, sibling];
+    const joined = new Uint8Array(65);
+    joined[0] = 1; // Prefijo 0x01 de nodo interno.
+    joined.set(pair[0], 1);
+    joined.set(pair[1], 33);
+    current = await digest(joined);
+    index >>= 1;
+  }
+  return toHex(current);
+}
+// Recalcula en el navegador cada ruta hasta la estrella: no depende de confiar en el panel.
+async function verifyRoutes(board, tree) {
+  if (!tree || !crypto?.subtle) return;
+  for (const route of tree.routes) {
+    const node = board.querySelector(`[data-route="${CSS.escape(route.id)}"] .proof`);
+    if (!node) continue;
+    try {
+      const [ops, ref] = await Promise.all([
+        climb(route.leaf, route.slot, route.path),
+        climb(route.expectedLeaf, route.slot, route.expectedPath),
+      ]);
+      const ok = ops === tree.root && ref === tree.expectedRoot;
+      node.textContent = ok
+        ? `✓ Ruta de ${tree.depth} huellas recalculada en este navegador`
+        : "✗ La ruta no reproduce la raíz";
+      node.classList.toggle("bad", !ok);
+    } catch {
+      node.textContent = "No se pudo comprobar la ruta en este navegador";
+    }
+  }
 }
 
 // Tablero de Despacho: cómo funciona el despacho inteligente y qué saldría hoy.
@@ -545,14 +837,10 @@ function renderDispatchBoard() {
     </ol>
     <div class="cards">
       <article class="card">
-        <small>Listos para envío</small>
-        <strong>${counter("ready-total", ready.length)}</strong>
-        <p>Según la referencia protegida</p>
-      </article>
-      <article class="card">
         <small>Pasan la verificación</small>
-        <strong class="good">${counter("ready-ok", ready.length - held.length)}</strong>
+        <strong class="good">${counter("ready-ok", ready.length - held.length)}<span class="of"> / ${number(ready.length)}</span></strong>
         <div class="meter ${held.length ? "alert" : ""}"><span style="width:${ready.length ? ((ready.length - held.length) / ready.length) * 100 : 100}%"></span></div>
+        <p>Listos para envío según la referencia protegida</p>
       </article>
       <article class="card">
         <small>Se retendrían</small>
@@ -958,6 +1246,16 @@ function editOrder(original) {
           saved.order.id_solicitud +
             (sent ? " · Entrega confirmada" : " · Solicitud guardada"),
         );
+        // detalles.js anima el estado guardado solo después de que el servidor lo confirma.
+        window.dispatchEvent(
+          new CustomEvent("santashield:carta", {
+            detail: {
+              order: saved.order,
+              nueva: !original,
+              antes: original?.estado_entrega || null,
+            },
+          }),
+        );
       });
     },
     {
@@ -1032,7 +1330,7 @@ function confirmBatch(dispatch, ids = Array.from(chosen)) {
       dialog.close();
       resetFilters();
       await load();
-      animateDispatch(sent);
+      void animateDispatch(sent, held);
       const column = (tone, title, items) =>
         `<div class="${tone}"><small>${title}</small><strong>${number(items.length)}</strong>${
           items.length ? `<ul>${items.join("")}</ul>` : ""
@@ -1400,11 +1698,31 @@ function setupFullscreen() {
   });
 }
 
-function animateDispatch(sent) {
-  if (!sent.length) return;
+// Motivo concreto de una retención, tomado de la última verificación.
+function heldDetail(entry) {
+  const issue = issues.get(entry.id);
+  if (issue?.type === "modified" && issue.fields?.length) {
+    const field = issue.fields[0];
+    return `${labels[field] || field}: ${show(issue.expected?.[field])} → ${show(issue.actual?.[field])}`;
+  }
+  if (issue?.type === "missing") return "Carta eliminada de la tabla operativa";
+  return entry.reason || "Diferencia con la referencia";
+}
+async function animateDispatch(sent, held = []) {
+  if (!sent.length && !held.length) return;
   if (section === "mision") window.scrollTo(0, 0);
-  if ($("ss-atlas").getBoundingClientRect().bottom > 0) {
-    // El servidor ya confirmó el despacho. La navegación sigue disponible durante el vuelo.
+  const items = [
+    ...sent.map((id) => ({ id, ok: true })),
+    ...held.map((entry) => ({ id: entry.id, ok: false, reason: heldDetail(entry) })),
+  ].sort((a, b) => a.id.localeCompare(b.id));
+  try {
+    // El servidor ya decidió qué salió y qué se retuvo: la animación solo lo muestra.
+    await window.SantaShieldControl?.(items);
+  } catch {
+    // Sin animación, el despacho y su informe siguen igual.
+  }
+  if (sent.length && $("ss-atlas").getBoundingClientRect().bottom > 0) {
+    // La navegación sigue disponible durante el vuelo.
     void mission.fly(sent);
   }
 }
@@ -1422,7 +1740,7 @@ function executeMission(label, change, step) {
           result.sent.join(", "),
       );
     await load();
-    if (result?.sent) animateDispatch(result.sent);
+    if (result?.sent) void animateDispatch(result.sent, result.held || []);
   });
 }
 

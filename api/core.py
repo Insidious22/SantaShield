@@ -158,6 +158,12 @@ def public(item):
     return data
 
 
+def log_change(event, code, before, after, **extra):
+    """Una línea JSON por cambio con el antes y el después. En AWS llega a CloudWatch Logs."""
+    print(json.dumps({"evento": event, "id": code, "antes": public(before), "despues": public(after), **extra},
+                     ensure_ascii=False, default=str), flush=True)
+
+
 def active(item):
     return item is not None and item.get("cancelled") != {"BOOL": True}
 

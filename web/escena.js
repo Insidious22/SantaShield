@@ -51,7 +51,9 @@ export function createStage(stage, cities, visit) {
     ornaments = [];
   let codes = [],
     danger = new Set(),
-    affected = new Set();
+    affected = new Set(),
+    // Estrella = raíz del árbol de Merkle: ok (coinciden), alert (difieren) o pending.
+    starState = "pending";
   function setLights(rows, trial) {
     codes = trial.map((id) => rows.findIndex((row) => row.id === id));
     lamps.length = 0;
@@ -439,9 +441,15 @@ export function createStage(stage, cities, visit) {
       if (issue) ellipse(ctx, x, y, 5.5, 5.5, col);
     }
   }
+  const starColors = {
+    ok: ["#ffaf43", "#ffe18d", "#ffcb5f", "#fff6c8", "#ffeaa9"],
+    alert: ["#ff5027", "#ff9a7a", "#e8492f", "#ffd9cc", "#ffb4a0"],
+    pending: ["#7fa6b3", "#cfe3ea", "#9fbcc6", "#eef6f8", "#d6e6eb"],
+  };
   function star(x, y, r) {
-    glow(ctx, x, y, r * 3.5, "#ffaf43", 0.44);
-    glow(ctx, x, y, r * 1.7, "#ffe18d", 0.96);
+    const [halo, core, edge, face, ray] = starColors[starState] || starColors.ok;
+    glow(ctx, x, y, r * 3.5, halo, 0.44);
+    glow(ctx, x, y, r * 1.7, core, 0.96);
     for (let i = 0; i < 10; i++) {
       const a = (i * pi) / 5 - pi / 2,
         b = a + pi / 5;
@@ -456,11 +464,11 @@ export function createStage(stage, cities, visit) {
         y + Math.sin(b) * r * (i % 2 ? 1 : 0.43),
       );
       ctx.closePath();
-      ctx.fillStyle = i % 2 ? "#ffcb5f" : "#fff6c8";
+      ctx.fillStyle = i % 2 ? edge : face;
       ctx.fill();
     }
-    line(ctx, x - 2 * r, y, x + 2 * r, y, "#ffeaa980", 0.8);
-    line(ctx, x, y - 2 * r, x, y + 2 * r, "#ffeaa976", 0.7);
+    line(ctx, x - 2 * r, y, x + 2 * r, y, ray + "80", 0.8);
+    line(ctx, x, y - 2 * r, x, y + 2 * r, ray + "76", 0.7);
   }
   const lampScreen = [],
     brushes = new Map(),
@@ -936,8 +944,9 @@ export function createStage(stage, cities, visit) {
   const observer = new ResizeObserver(resize);
   let mounted = false;
   return {
-    sync(rows, trial, phase) {
+    sync(rows, trial, phase, tree) {
       step = phase;
+      starState = !tree ? "pending" : tree.match ? "ok" : "alert";
       lampById = new Map(rows.map(({ id }, index) => [id, index]));
       danger = new Set(rows.flatMap((r, i) => (r.alert ? [i] : [])));
       affected = new Set(rows.filter((r) => r.alert).map((r) => r.city));

@@ -115,3 +115,8 @@ Incluir firma, almacenamiento de versiones, monitoreo y reintentos en el costo. 
 5. Presentar el caso en vivo con una pregunta del jurado, una alteración visible y un informe final de qué se conservó, qué se recuperó y cuánto costó.
 
 **Decisión de adopción.** Conservar el cálculo incremental si reduce el trabajo total sin perder detección ni consistencia. Si comparar directamente las 1.000 cartas resulta más barato, mantener esa comparación y valorar el árbol por la evidencia verificable que aporta.
+
+## Estado de implementación
+
+- **Hecho (fase 2, núcleo).** Árbol operativo y autorizado en `api/merkle.py`, servido en `GET /audit` como bloque `merkle`: posiciones estables (1.024 hojas, 10 niveles), JSON canónico y SHA-256 con separación de dominios, marca explícita de ausencia, cancelación autorizada distinta de una pérdida, descenso solo por las ramas distintas y rutas de prueba por carta. La estrella del árbol 3D refleja la raíz y el panel de Integridad muestra las dos raíces y recalcula cada ruta en el navegador. `tests/test_merkle.py` comprueba que la actualización incremental produce la misma raíz que el cálculo completo, que se localizan 100 alteraciones y el recorrido del ensayo.
+- **Pendiente.** Firma de la raíz y versión confiable (sección 2.4), DynamoDB Streams y verificador incremental (sección 3), pausa de la recuperación automática, laboratorio de resiliencia (sección 4) y medición de costo y fluidez (sección 5).

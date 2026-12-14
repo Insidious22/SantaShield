@@ -56,6 +56,7 @@ flowchart TD
 - **Cambios simultáneos.** Las escrituras comprueban el estado observado y la revisión. Si cambian durante la operación, el sistema devuelve un conflicto y se puede verificar de nuevo. Una segunda recuperación de un registro íntegro no lo reescribe.
 - **Datos desconocidos.** Un registro operativo sin referencia se señala para revisión manual. El sistema no lo borra ni lo convierte en válido automáticamente.
 - **Alcance.** Se confía en la referencia y el flujo autorizado. Un dato incorrecto aceptado por ambos requiere revisión externa. La copia histórica de la referencia es un respaldo adicional para investigación y restauración a otra tabla. No se ejecuta automáticamente desde la interfaz.
+- **Árbol de Merkle.** La auditoría calcula dos árboles de Merkle sobre el mismo corte, uno de la tabla operativa y otro de la referencia (SHA-256, JSON canónico, prefijo 0x00 para hojas y 0x01 para nodos). NAV-n ocupa siempre la hoja n-1: 1.024 hojas y 10 niveles. La estrella del árbol 3D es la raíz: dorada si coinciden, roja si difieren y gris si la verificación está pendiente. Integridad muestra ambas raíces, las ramas afectadas y la ruta de cada carta, que el navegador recalcula con Web Crypto. El código está en `api/merkle.py` y sus pruebas en `tests/test_merkle.py`. Las firmas de raíz, DynamoDB Streams y el laboratorio de la [propuesta](docs/propuesta-santashield.md) quedan para la siguiente fase.
 - **Escala.** Los controles generales leen ambas tablas por páginas y no constituyen una instantánea transaccional de todo el conjunto. La web actualiza al iniciar, al verificar y tras escribir. El control de despacho vuelve a comprobar cada pedido. El tamaño actual de 1.000 filas permite mostrar el conjunto en el cliente y procesar hasta 20 pedidos por lote.
 
 ## Ejecutar sin AWS
@@ -102,7 +103,7 @@ $cuenta = aws sts get-caller-identity --query Account --output text
 .\.venv\Scripts\python.exe scripts/deploy.py all --account $cuenta
 ```
 
-Los pasos independientes son `infra`, `seed`, `web` y `status`. La importación comprueba la huella de la carga y evita sobrescribir tablas en uso. El paso `web` genera el archivo de configuración pública durante la publicación. Para dar de alta un usuario desde una consola privada, el siguiente comando solicita una contraseña y no envía correos. Omite `--admin` para crear un operador sin acceso a simulación, reinicio ni recuperación.
+Los pasos independientes son `infra`, `seed`, `web` y `status`. Un cambio en `api/` (como el árbol de Merkle) se publica con `infra` y después `web`; no hace falta `seed`. La importación comprueba la huella de la carga y evita sobrescribir tablas en uso. El paso `web` genera el archivo de configuración pública durante la publicación. Para dar de alta un usuario desde una consola privada, el siguiente comando solicita una contraseña y no envía correos. Omite `--admin` para crear un operador sin acceso a simulación, reinicio ni recuperación.
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/account.py create nombreusuario --admin --account $cuenta

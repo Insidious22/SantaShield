@@ -248,12 +248,20 @@ export function createMission({
       "Gestión verifica las cartas seleccionadas y omite las que ya salieron del taller.";
     q(".count b").textContent = fmt(audit.matching);
     q(".count span").textContent = " / " + fmt(audit.expected);
+    const tree = audit.merkle;
     q("#verification").textContent =
       "Verificación " +
       new Date().toLocaleTimeString("es-EC") +
       " · " +
       issues.size +
-      (issues.size === 1 ? " diferencia" : " diferencias");
+      (issues.size === 1 ? " diferencia" : " diferencias") +
+      (tree
+        ? " · Estrella " +
+          tree.root.slice(0, 8) +
+          (tree.match ? " = " : " ≠ ") +
+          tree.expectedRoot.slice(0, 8) +
+          (tree.match ? " (raíces coinciden)" : " (raíces difieren)")
+        : " · Estrella: verificación pendiente");
     q("canvas.sky").setAttribute(
       "aria-label",
       audit.matching +
@@ -265,7 +273,7 @@ export function createMission({
     );
     renderTickets();
     atlas ??= createStage(q(".stage"), cities, visit);
-    atlas.sync(rows, trial, step);
+    atlas.sync(rows, trial, step, audit.merkle);
     focus(
       previous != null && previousStep === step
         ? previous
