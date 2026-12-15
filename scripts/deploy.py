@@ -65,7 +65,17 @@ def stack(cf):
     return current
 
 
-def infrastructure(cf, account):
+def previous(current, values):
+    """Parámetros del vigía: el valor nuevo si se pasa, o el que ya tenía el stack."""
+    known = {p["ParameterKey"] for p in (current or {}).get("Parameters", [])}
+    for name in ("TargetUrl", "MonitorToken"):
+        if name in values:
+            yield {"ParameterKey": name, "ParameterValue": values[name]}
+        elif name in known:
+            yield {"ParameterKey": name, "UsePreviousValue": True}
+
+
+def infrastructure(cf, account, email=None, monitor=None):
     current = stack(cf)
     if current and current["StackStatus"] not in {"CREATE_COMPLETE", "UPDATE_COMPLETE", "UPDATE_ROLLBACK_COMPLETE"}:
         raise ValueError("Revisar stack antes de continuar: " + current["StackStatus"])
@@ -77,7 +87,12 @@ def infrastructure(cf, account):
             StackName=STACK,
             TemplateBody=(ROOT / "infra" / "template.yaml").read_text(encoding="utf-8"),
             Parameters=[{"ParameterKey":"ArtifactBucket","ParameterValue":bucket},
-                        {"ParameterKey":"ArtifactKey","ParameterValue":key}],
+                        {"ParameterKey":"ArtifactKey","ParameterValue":key},
+                        {"ParameterKey":"AlertEmail","ParameterValue":email} if email is not None else
+                        {"ParameterKey":"AlertEmail","UsePreviousValue":True} if current and any(
+                            p["ParameterKey"] == "AlertEmail" for p in current.get("Parameters", [])) else
+                        {"ParameterKey":"AlertEmail","ParameterValue":""},
+                        *previous(current, monitor or {})],
             Capabilities=["CAPABILITY_IAM", "CAPABILITY_AUTO_EXPAND"],
             Tags=[{"Key":"Project","Value":"SantaShield"}])
     except ClientError as err:
@@ -135,13 +150,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("step",choices=["infra","seed","web","all","status"])
     parser.add_argument("--account",help="Confirma la cuenta de destino para aplicar cambios")
+    parser.add_argument("--email",help="Correo para alarmas y presupuesto. Se conserva en despliegues siguientes.")
     args = parser.parse_args()
     account = session.client("sts").get_caller_identity()["Account"]
     if args.step != "status" and account != args.account:
         parser.error("Confirma el ID de cuenta con --account.")
     cf = session.client("cloudformation")
     if args.step in {"infra","all"}:
-        infrastructure(cf, account)
+        infrastructure(cf, account, args.email)
     out = outputs(cf)
     print(out["SiteUrl"],out["ApiUrl"],flush=True)
     if args.step in {"seed","all"}:

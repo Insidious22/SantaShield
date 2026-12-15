@@ -162,7 +162,7 @@
     document.body.appendChild(stage);
   }
 
-  function play() {
+  function play(targets = []) {
     if (playing || quiet.matches) return;
     playing = true;
     if (!stage) build();
@@ -185,17 +185,21 @@
     body.style.transform = "none";
     const from = coal.getBoundingClientRect();
     body.style.transform = "";
-    const tx = window.innerWidth / 2 - (from.left + from.width / 2);
-    const ty = window.innerHeight * 0.4 - (from.top + from.height / 2);
+    const points = Array.isArray(targets) ? targets.filter(Boolean).map(el => el.getBoundingClientRect()) : [];
+    const x = points.length ? points[0].left + points[0].width / 2 : window.innerWidth / 2;
+    const y = points.length ? points[0].top + points[0].height / 2 : window.innerHeight * .4;
+    const tx = x - (from.left + from.width / 2);
+    coal.style.filter = points.length ? "drop-shadow(0 0 12px #9bff48)" : "";
+    const ty = y - (from.top + from.height / 2);
     const impact = $(".sab-impact");
-    impact.style.left = window.innerWidth / 2 + "px";
-    impact.style.top = window.innerHeight * 0.4 + "px";
+    impact.style.left = x + "px";
+    impact.style.top = y + "px";
 
     const ease = "cubic-bezier(0.23, 1, 0.32, 1)";
     const anims = [
       $(".sab").animate(
         [
-          { transform: "translateY(105%) rotate(-10deg)", offset: 0 },
+          { transform: "translateX(-180%) rotate(-10deg)", offset: 0 },
           { transform: "translateY(0) rotate(-3deg)", offset: 0.15, easing: ease },
           { transform: "translateY(0) rotate(2deg)", offset: 0.4 },
           { transform: "translateY(0) rotate(-2deg)", offset: 0.55 },
@@ -203,7 +207,7 @@
           { transform: "translateY(0) rotate(-4deg)", offset: 0.76 },
           { transform: "translateY(-4%) rotate(4deg)", offset: 0.82 },
           { transform: "translateY(0) rotate(0deg)", offset: 0.88 },
-          { transform: "translateY(105%) rotate(8deg)", offset: 1 },
+          { transform: "translateX(-180%) rotate(8deg)", offset: 1 },
         ],
         opts(),
       ),
@@ -287,11 +291,31 @@
         opts(),
       ),
     ];
+    const sparks = [];
+    for (const rect of points) {
+      for (let k = 0; k < 9; k++) {
+        const spark = document.createElement("i");
+        spark.className = "sab-spark";
+        stage.append(spark);
+        sparks.push(spark);
+        const dx = rect.left + rect.width / 2;
+        const dy = rect.top + rect.height / 2;
+        const startX = from.left + from.width / 2;
+        const startY = from.top + from.height / 2;
+        anims.push(spark.animate([
+          {transform: `translate(${startX}px,${startY}px)`, opacity: 0},
+          {transform: `translate(${(startX+dx)/2}px,${(startY+dy)/2-115+k*2}px)`, opacity: 1, offset:.45},
+          {transform: `translate(${dx}px,${dy}px)`, opacity: 1, offset:.82},
+          {transform: `translate(${dx+Math.sin(k*3)*38}px,${dy+Math.cos(k*3)*38}px) scale(.1)`, opacity:0}
+        ], opts({delay:1170+k*17,duration:650})));
+      }
+    }
     let done = false;
     const finish = () => {
       if (done) return;
       done = true;
       clearTimeout(safety);
+      sparks.forEach(s => s.remove());
       anims.forEach((a) => a.cancel());
       stage.classList.remove("on");
       if (canPopover) {
@@ -306,15 +330,6 @@
     Promise.allSettled(anims.map((a) => a.finished)).then(finish);
   }
 
-  document.addEventListener(
-    "submit",
-    (event) => {
-      if (event.target?.id !== "dialog-form") return;
-      const title = document.getElementById("dialog-title")?.textContent.trim();
-      if (title === "Simular incidente") play();
-    },
-    true,
-  );
   window.SantaShieldSabotaje = play;
 })();
 

@@ -6,6 +6,21 @@ Parameters:
     Type: String
   ArtifactKey:
     Type: String
+  AlertEmail:
+    Type: String
+    Default: ''
+    Description: Correo que recibe alarmas de integridad y del presupuesto (vacío = sin correo)
+  TargetUrl:
+    Type: String
+    Default: ''
+    Description: URL HTTPS del servidor Lightsail que vigila la Lambda monitor
+  MonitorToken:
+    Type: String
+    Default: ''
+    NoEcho: true
+    Description: Secreto compartido para la ruta interna de integridad
+Conditions:
+  HasEmail: !Not [!Equals [!Ref AlertEmail, '']]
 Globals:
   Function:
     Runtime: python3.13
@@ -70,7 +85,7 @@ Resources:
       PreventUserExistenceErrors: ENABLED
       ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
       AccessTokenValidity: 60
-      RefreshTokenValidity: 1
+      RefreshTokenValidity: 7
       TokenValidityUnits: {AccessToken: minutes, RefreshToken: days}
   HttpApi:
     Type: AWS::Serverless::HttpApi
@@ -243,6 +258,113 @@ Resources:
     Properties:
       LogGroupName: !Sub '/aws/lambda/${Demo}'
       RetentionInDays: 7
+  Monitor:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: santashield-monitor
+      Handler: monitor.handler
+      Description: Vigia externo del servidor Lightsail. Disponibilidad, latencia e integridad.
+      Timeout: 20
+      MemorySize: 128
+      Environment:
+        Variables:
+          TARGET_URL: !Ref TargetUrl
+          MONITOR_TOKEN: !Ref MonitorToken
+      Events:
+        EveryMinute:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 minute)
+            Description: Vigilancia continua de SantaShield
+  MonitorLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${Monitor}'
+      RetentionInDays: 7
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: santashield-alertas
+      DisplayName: SantaShield
+  AlertSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasEmail
+    Properties:
+      TopicArn: !Ref AlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+  IntegrityAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: santashield-integridad
+      AlarmDescription: La tabla operativa difiere de la referencia autorizada, o la auditoria no pudo ejecutarse.
+      Namespace: SantaShield
+      MetricName: Diferencias
+      Statistic: Maximum
+      Period: 120
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref AlertTopic]
+      OKActions: [!Ref AlertTopic]
+  AvailabilityAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: santashield-disponibilidad
+      AlarmDescription: El servidor Lightsail no responde desde fuera durante 2 minutos.
+      Namespace: SantaShield
+      MetricName: Disponible
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref AlertTopic]
+      OKActions: [!Ref AlertTopic]
+  SuspiciousAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: santashield-cambios-sospechosos
+      AlarmDescription: Escrituras en la tabla operativa con un rol distinto de gestion o recuperacion.
+      Namespace: SantaShield
+      MetricName: CambiosSospechosos
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: SantaShield
+      DashboardBody: !Sub |
+        {"widgets":[
+         {"type":"alarm","x":0,"y":0,"width":24,"height":2,"properties":{"title":"Estado","alarms":["${IntegrityAlarm.Arn}","${AvailabilityAlarm.Arn}","${SuspiciousAlarm.Arn}"]}},
+         {"type":"metric","x":0,"y":2,"width":12,"height":6,"properties":{"title":"Integridad (auditoria Merkle cada minuto)","region":"${AWS::Region}","view":"timeSeries","stat":"Maximum","period":60,
+          "metrics":[["SantaShield","Diferencias",{"color":"#d62728"}],[".","CambiosSospechosos",{"color":"#ff7f0e"}],[".","Coincidencias",{"yAxis":"right","color":"#2ca02c"}]]}},
+         {"type":"metric","x":12,"y":2,"width":12,"height":6,"properties":{"title":"Disponibilidad y latencia desde fuera","region":"${AWS::Region}","view":"timeSeries","period":60,
+          "metrics":[["SantaShield","Disponible",{"stat":"Minimum"}],[".","LatenciaMs",{"stat":"p90","yAxis":"right"}]]}},
+         {"type":"log","x":0,"y":8,"width":24,"height":6,"properties":{"title":"Ultimas comprobaciones del vigia","region":"${AWS::Region}","view":"table",
+          "query":"SOURCE '/aws/lambda/${Monitor}' | fields @timestamp, evento, diferencias, cambios_sospechosos, error | filter ispresent(evento) | sort @timestamp desc | limit 30"}}
+        ]}
+  Budget:
+    Type: AWS::Budgets::Budget
+    Condition: HasEmail
+    Properties:
+      Budget:
+        BudgetName: santashield-mensual
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: {Amount: 3, Unit: USD}
+      NotificationsWithSubscribers:
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 50}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
+        - Notification: {NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
 Outputs:
   ApiUrl:
     Value: !Sub 'https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com'
@@ -258,3 +380,9 @@ Outputs:
     Value: !Ref OpsTable
   RefTable:
     Value: !Ref RefTable
+  MonitorTarget:
+    Value: !Ref TargetUrl
+  DashboardUrl:
+    Value: !Sub 'https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards/dashboard/SantaShield'
+  AlertTopicArn:
+    Value: !Ref AlertTopic

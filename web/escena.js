@@ -90,10 +90,10 @@ export function createStage(stage, cities, visit) {
   const lamps = [],
     twigs = [],
     ribbons = [],
-    merkleEdges = [],
     merkleNodes = [],
     cityStars = [],
     treeMotes = [];
+  let defects = new Map(), previousDefects = new Map(), highlightOrder = -1, effect = null;
   const cityStarByCity = new Map();
   let codes = [],
     danger = new Set(),
@@ -127,21 +127,12 @@ export function createStage(stage, cities, visit) {
         { v: 0.74, a: 1.45 },
       ],
     ];
-    const pts = levels.map((lvl, d) =>
-      lvl.map((n) => {
-        const p = vec(radius(n.v) * (d === 0 ? 0.1 : 0.86), n.a, 1 - n.v);
-        merkleNodes.push({ p, depth: d, v: n.v });
-        return p;
-      }),
-    );
-    for (let d = 0; d < pts.length - 1; d++) {
-      for (let i = 0; i < pts[d].length; i++) {
-        merkleEdges.push(
-          { a: pts[d][i], b: pts[d + 1][i * 2], depth: d },
-          { a: pts[d][i], b: pts[d + 1][i * 2 + 1], depth: d },
-        );
+    levels.forEach((level, depth) => {
+      for (const {v, a} of level) {
+        const p = vec(radius(v) * (depth === 0 ? 0.1 : 0.86), a, 1 - v);
+        merkleNodes.push({p, depth, v});
       }
-    }
+    });
   }
 
   function setLights(rows, trial) {
@@ -808,8 +799,8 @@ export function createStage(stage, cities, visit) {
     alert: ["#ff5027", "#ff9a7a", "#e8492f", "#ffd9cc", "#ffb4a0"],
     pending: ["#7fa6b3", "#cfe3ea", "#9fbcc6", "#eef6f8", "#d6e6eb"],
   };
-  function drawStarShape(targetCtx, x, y, r, pulse = 1) {
-    const [halo, core, edge, face, ray] = starColors[starState] || starColors.ok;
+  function drawStarShape(targetCtx, x, y, r, pulse = 1, state = starState) {
+    const [halo, core, edge, face, ray] = starColors[state] || starColors.ok;
     glow(targetCtx, x, y, r * (2.3 + 0.3 * pulse), halo, 0.22 + 0.08 * pulse);
     glow(targetCtx, x, y, r * 1.35, core, 0.65);
     for (let i = 0; i < 10; i++) {
@@ -919,28 +910,6 @@ export function createStage(stage, cities, visit) {
         if (hasStroke) ctx.stroke();
       }
     }
-    ctx.restore();
-
-    // Red interna del Árbol de Merkle (ramas criptográficas sutiles en cian).
-    const merkleTint =
-      starState === "alert"
-        ? "rgba(255, 132, 108, 0.28)"
-        : "rgba(110, 232, 214, 0.2)";
-    ctx.save();
-    ctx.strokeStyle = merkleTint;
-    ctx.lineWidth = 0.95;
-    ctx.beginPath();
-    const aPt = { x: 0, y: 0, z: 0 },
-      bPt = { x: 0, y: 0, z: 0 };
-    for (let i = 0; i < merkleEdges.length; i++) {
-      const e = merkleEdges[i];
-      projectTreePoint(e.a, aPt);
-      projectTreePoint(e.b, bPt);
-      if (aPt.z < -80 && bPt.z < -80) continue;
-      ctx.moveTo(aPt.x, aPt.y);
-      ctx.lineTo(bPt.x, bPt.y);
-    }
-    ctx.stroke();
     ctx.restore();
 
     merkleScreen.length = merkleNodes.length;
@@ -1213,7 +1182,7 @@ export function createStage(stage, cities, visit) {
     cx = W * (small ? 0.69 : 0.625);
     R = Math.min(W * (small ? 0.235 : 0.228), usableH * (small ? 0.36 : 0.415));
     cy = usableH * (small ? 0.54 : 0.505);
-    height = Math.min(W * (small ? 0.34 : 0.275), usableH * (small ? 0.52 : 0.59));
+    height = Math.min(W * (small ? 0.43 : 0.38), usableH * (small ? 0.66 : 0.77));
     base = cy + height * 0.46;
 
     if (compact) {
@@ -1576,6 +1545,59 @@ export function createStage(stage, cities, visit) {
     fg.restore();
   }
 
+  // Cada solicitud conserva su luz en el árbol, incluso cuando falta en la operativa.
+  function drawIntegrity(now, still) {
+    if (compact || merkleScreen.length < 15) return;
+    const age = effect && !still ? now - effect.start : Infinity;
+    const moving = age < 3200;
+    const phase = still ? 0 : animClock;
+    const visibleStars = moving ? new Map([...defects, ...effect.stars]) : defects;
+    fg.save();
+    fg.lineCap = "round";
+    for (const [id, star] of visibleStars) {
+      const {index, branch, type} = star;
+      const p = lampScreen[index];
+      if (!p) continue;
+      const focus = id === highlightOrder;
+      const active = moving && effect.stars.has(id);
+      const repair = active && effect.repair;
+      const progress = active ? (repair ? age / 1250 : (age - 1670) / 1050) : 1;
+      const pulse = .5 + .5 * Math.sin(phase * 4 + index);
+      const color = focus || repair ? "#ffde86" : "#ff604e";
+      const size = clamp(height * .029, 6, 17) * (focus ? 1.35 : 1);
+      if (progress < 0) {
+        drawMicroStar(fg, p.x, p.y, size, "#d6fff6", .95);
+        continue;
+      }
+      // Los nodos de la rama destellan brevemente sin dibujar aristas sobre el pino.
+      if (active && progress < 1) {
+        const nodes = [p, merkleScreen[3 + (branch >> 1)], merkleScreen[1 + (branch >> 2)],
+          {x: tx, y: base - height * 1.03}];
+        for (let i = 0; i < nodes.length; i++) {
+          const t = progress * 4 - (repair ? 3 - i : i);
+          if (t <= 0 || t >= 1) continue;
+          const intensity = Math.sin(t * pi);
+          const {x, y} = nodes[i];
+          drawMicroStar(fg, x, y, size * intensity, color, intensity);
+        }
+      }
+      const burst = active ? clamp((age-(repair?1250:1680))/650,0,1) : 0;
+      if (type === "missing" && !(repair && progress >= 1)) {
+        disc(fg,p.x,p.y,size*.75,"#030f18",.96);
+        fg.setLineDash([3,3]);
+        ellipse(fg,p.x,p.y,size,size,color,1.6);
+        fg.setLineDash([]);
+      } else {
+        drawMicroStar(fg,p.x,p.y,size*(.88+pulse*.28),color,1,true);
+      }
+      if (burst>0 && burst<1) for(let k=0;k<20;k++){
+        const r=size*burst*(1.4+k%4*.64), angle=k*2.4;
+        disc(fg,p.x+Math.cos(angle)*r,p.y+Math.sin(angle)*r+burst*burst*12,1.8,repair?"#ffe798":"#b8ff6c",1-burst);
+      }
+    }
+    fg.restore();
+  }
+
   function paint(now, dt) {
     if (!skyReady) return;
     const still = reduced.matches || userPaused;
@@ -1816,7 +1838,7 @@ export function createStage(stage, cities, visit) {
         ? Math.max(0, 1 - Math.abs(n.v - scanV) * 5.2)
         : 0;
       const idleGlow = 0.22 + 0.18 * Math.sin(clock * 2.1 + i * 0.9);
-      const col = starState === "alert" ? "#ff775c" : "#74e8d2";
+      const col = "#74e8d2";
       const r = 1.55 + waveBoost * 2.4;
       disc(fg, n.x, n.y, r, col, Math.min(1, idleGlow + waveBoost * 0.65));
       if (waveBoost > 0.25) {
@@ -1833,6 +1855,7 @@ export function createStage(stage, cities, visit) {
       fg.restore();
     }
 
+    drawIntegrity(now, still);
     // Estrella raíz del árbol de Merkle con parpadeo respiratorio suave (dorada o roja en alerta).
     const starX = tx,
       starY = base - height * 1.03,
@@ -1845,6 +1868,7 @@ export function createStage(stage, cities, visit) {
       starY,
       starR * (1 + 0.055 * starPulse + 0.06 * scanFlare + treeGlowBoost * 0.14),
       starPulse + scanFlare + treeGlowBoost * 0.5,
+      !still && effect && !effect.repair && now - effect.start < 2700 ? "ok" : starState,
     );
     if (!compact) {
       fg.save();
@@ -2340,7 +2364,40 @@ export function createStage(stage, cities, visit) {
 
   let mounted = false;
   return {
-    sync(rows, trial, phase, treeMeta) {
+    highlight(branch) {
+      highlightOrder = branch;
+      if (mounted) refreshMotion();
+    },
+    impact(routes, repair) {
+      if (!routes.length || reduced.matches || userPaused || compact) return;
+      stage.scrollIntoView({block:"nearest",behavior:"instant"});
+      cancelAnimationFrame(tween);
+      spin = velSpin = 0;
+      resize();
+      redraw();
+      const targets = repair ? previousDefects : defects;
+      const stars = new Map(routes.filter(r=>targets.has(r.id)).map(r=>[r.id, targets.get(r.id)]));
+      effect = {stars, repair, start:performance.now()};
+      scanStart = effect.start + (repair ? 0 : 1640);
+      if (!repair && merkleScreen.length >= 15) {
+        const rect = canvas.getBoundingClientRect();
+        window.SantaShieldSabotaje?.([...stars.values()].map(({index})=>{
+          const p = lampScreen[index];
+          return {getBoundingClientRect:()=>({left:rect.left+p.x, top:rect.top+p.y, width:0, height:0})};
+        }));
+      }
+      refreshMotion();
+    },
+    sync(rows, trial, phase, treeMeta, issues) {
+      effect = null;
+      highlightOrder = -1;
+      previousDefects = defects;
+      defects = new Map();
+      for (const route of treeMeta?.routes || []) {
+        const issue = issues.get(route.id);
+        if (issue) defects.set(route.id, {type:issue.type, branch:route.branch,
+          index:rows.findIndex(row=>row.id===route.id)});
+      }
       step = phase;
       starState = !treeMeta ? "pending" : treeMeta.match ? "ok" : "alert";
       danger = new Set(rows.flatMap((r, i) => (r.alert ? [i] : [])));

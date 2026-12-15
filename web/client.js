@@ -14,13 +14,59 @@ async function settings() {
 
 function session() {
   try {
-    const current = JSON.parse(sessionStorage.getItem(storageKey));
-    if (current && current.expires > Date.now()) return current;
+    const current = JSON.parse(localStorage.getItem(storageKey));
+    if (current && (current.expires > Date.now() || current.refresh)) return current;
   } catch {
     /* Sesión inválida o vencida */
   }
-  sessionStorage.removeItem(storageKey);
+  localStorage.removeItem(storageKey);
   return null;
+}
+
+function claimsOf(token) {
+  const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+  return JSON.parse(
+    new TextDecoder().decode(Uint8Array.from(atob(part), (c) => c.charCodeAt(0))),
+  );
+}
+
+function store(access, refresh) {
+  const claims = claimsOf(access);
+  const s = {
+    user: claims.username,
+    admin: (claims["cognito:groups"] || []).includes("admins"),
+    access,
+    refresh,
+    expires: claims.exp * 1000 - 60000,
+  };
+  localStorage.setItem(storageKey, JSON.stringify(s));
+  return s;
+}
+
+// Renueva el token de acceso con el refresh token antes de que venza.
+let renewing;
+async function fresh() {
+  const s = session();
+  if (!s) return null;
+  if (s.expires > Date.now()) return s;
+  if (!s.refresh) return null;
+  renewing ??= (async () => {
+    try {
+      const cfg = await settings();
+      const r = await cognito("InitiateAuth", {
+        AuthFlow: "REFRESH_TOKEN_AUTH",
+        ClientId: cfg.clientId,
+        AuthParameters: { REFRESH_TOKEN: s.refresh },
+      });
+      return store(r.AuthenticationResult.AccessToken, s.refresh);
+    } catch {
+      localStorage.removeItem(storageKey);
+      return null;
+    } finally {
+      renewing = undefined;
+    }
+  })();
+  return renewing;
 }
 
 async function cognito(action, data) {
@@ -49,8 +95,8 @@ async function cognito(action, data) {
 
 export async function init() {
   const cfg = await settings();
-  if (cfg.local) return { user: "Ensayo local", admin: true, local: true };
-  const s = session();
+  if (cfg.local) return { user: "Ensayo local", admin: true, local: true, lab: cfg.lab === true };
+  const s = await fresh();
   return s ? { user: s.user, admin: s.admin, local: false } : null;
 }
 
@@ -67,28 +113,13 @@ export async function login(username, password) {
     throw new Error(
       "La cuenta requiere completar un paso de acceso. Consulta al administrador.",
     );
-  const part = access.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-  const claims = JSON.parse(
-    new TextDecoder().decode(
-      Uint8Array.from(atob(part), (c) => c.charCodeAt(0)),
-    ),
-  );
-  const admin = (claims["cognito:groups"] || []).includes("admins");
-  sessionStorage.setItem(
-    storageKey,
-    JSON.stringify({
-      user: claims.username,
-      admin,
-      access,
-      expires: claims.exp * 1000 - 15000,
-    }),
-  );
+  store(access, response.AuthenticationResult.RefreshToken);
   return init();
 }
 
 export async function logout() {
   const s = session();
-  sessionStorage.removeItem(storageKey);
+  localStorage.removeItem(storageKey);
   if (s)
     await cognito("GlobalSignOut", { AccessToken: s.access }).catch(() => {});
 }
@@ -97,7 +128,7 @@ export async function api(path, method = "GET", body) {
   const cfg = await settings();
   const headers = {};
   if (!cfg.local) {
-    const s = session();
+    const s = await fresh();
     if (!s) {
       location.reload();
       throw new Error("Vuelve a iniciar sesión.");
@@ -112,7 +143,7 @@ export async function api(path, method = "GET", body) {
     cache: "no-store",
   });
   if (response.status === 401 && !cfg.local) {
-    sessionStorage.removeItem(storageKey);
+    localStorage.removeItem(storageKey);
     location.reload();
     throw new Error("Tu sesión venció. Vuelve a ingresar.");
   }

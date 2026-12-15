@@ -1,3 +1,4 @@
+import { treeView } from "./laboratorio.js";
 import { createMission } from "./mision.js";
 import { init, login, logout, api } from "./client.js";
 
@@ -94,17 +95,11 @@ const titles = {
   mision: "Misión 3D",
   solicitudes: "Solicitudes",
   despacho: "Despacho de regalos",
-  integridad: "Control de integridad",
 };
 const trial = ["NAV-0001", "NAV-0013", "NAV-0014"];
-const pageSize = 10;
+const pageSize = 7;
 const batchLimit = 20;
 const typeOrder = { modified: 0, missing: 1, unexpected: 2 };
-const groupTitles = {
-  modified: "Modificados",
-  missing: "Eliminados",
-  unexpected: "Sin referencia",
-};
 let mission,
   session,
   section,
@@ -269,10 +264,8 @@ async function load() {
     $("status-text").textContent = "Sin verificar";
     audit = null;
     $("ss-atlas").hidden = true;
-    $("issue-count").hidden = true;
     $("nav-ready").textContent = $("nav-orders").textContent = "";
     chosen.clear();
-    renderBatchBar();
     throw error;
   });
   checkedIn = Math.round(performance.now() - began);
@@ -282,8 +275,6 @@ async function load() {
   issues = new Map(audit.issues.map((issue) => [issue.id, issue]));
   stamp = clock(new Date());
   const count = issues.size;
-  $("issue-count").hidden = !count;
-  $("issue-count").textContent = number(count);
   $("status-pill").className = "status-pill " + (count ? "alert" : "ok");
   $("status-text").textContent = count
     ? countLabel(count, "diferencia")
@@ -326,9 +317,11 @@ function trackIncidents() {
 }
 
 function setupSection() {
+  if (location.hash === "#integridad") history.replaceState(null, "", "#mision");
   section = Object.hasOwn(titles, location.hash.slice(1))
     ? location.hash.slice(1)
     : "mision";
+  showGuide(false);
   document.querySelectorAll("nav a").forEach((link) => {
     if (link.hash === "#" + section) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
@@ -346,11 +339,10 @@ function setupSection() {
     check: "",
   });
   chosen.clear();
-  renderBatchBar();
 }
 
 function sectionRows() {
-  if (section === "integridad")
+  if (section === "mision")
     return [...audit.issues].sort(
       (a, b) =>
         typeOrder[a.type] - typeOrder[b.type] || a.id.localeCompare(b.id),
@@ -381,7 +373,7 @@ function iconAction(key, name, ico, id = "") {
 function selectable(row) {
   return (
     section === "despacho" ||
-    (section === "integridad" && session.admin && row.type !== "unexpected")
+    (section === "mision" && session.admin && row.type !== "unexpected")
   );
 }
 // Motivo por el que un pedido listo quedaría retenido.
@@ -403,8 +395,38 @@ function checkFilter(rows) {
     chip("issue", "Se retendrán", bad)
   }</div>`;
 }
+// El gráfico y sus filtros comparten las mismas cantidades del conjunto completo.
+function renderStates() {
+  const counts = new Map();
+  for (const row of data) {
+    const state = row.estado_entrega;
+    counts.set(state, (counts.get(state) || 0) + 1);
+  }
+  let offset = 0;
+  const arcs = [];
+  const legend = statuses.slice(1).map(([id, label, kind, symbol]) => {
+    const count = counts.get(id) || 0;
+    const share = data.length ? 100 * count / data.length : 0;
+    if (share) {
+      const gap = share === 100 ? 0 : Math.min(0.65, share / 3);
+      arcs.push(`<circle class="${kind}" data-state="${id}" cx="60" cy="60" r="53" pathLength="100"
+        stroke-dasharray="${share - gap} 100" stroke-dashoffset="${-offset}"
+        opacity="${!filter.state || filter.state === id ? 1 : 0.18}"><title>${label} · ${number(count)}</title></circle>`);
+      offset += share;
+    }
+    return `<button class="phase" data-action="filter" data-id="${id}" aria-pressed="${filter.state === id}">
+      <span class="tile ${kind}">${icon(symbol)}</span>${label}<b>${counter(kind, count)}</b></button>`;
+  });
+  $("stats").innerHTML = `<button class="distribution" data-action="filter" data-id="" aria-pressed="${!filter.state}" aria-label="Todas las solicitudes, ${number(data.length)}">
+    <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="53" stroke="var(--line)"/>${arcs.join("")}</svg>
+    <span><strong>${number(data.length)}</strong>Todas</span></button>${legend.join("")}`;
+  countUp($("stats"));
+}
+
 function render() {
-  if (!audit || section === "mision") return;
+  if (!audit) return;
+  if (section === "mision") return renderBoard();
+  $("work").dataset.view = section;
   const orders = section === "solicitudes",
     dispatch = section === "despacho";
   const rows = sectionRows();
@@ -413,146 +435,89 @@ function render() {
   ].sort();
   if (!countries.includes(filter.country)) filter.country = "";
   $("stats").hidden = !orders;
-  if (orders) {
-    $("stats").innerHTML = statuses
-      .map(([id, label, kind, symbol]) => {
-        const count = id
-          ? data.filter((row) => row.estado_entrega === id).length
-          : data.length;
-        return `<button class="metric" data-action="filter" data-id="${id}" aria-pressed="${filter.state === id}">
-        <span class="tile ${kind}">${icon(symbol)}</span>
-        <span><small>${label}</small><strong>${counter("metric-" + kind, count)}</strong></span></button>`;
-      })
-      .join("");
-    countUp($("stats"));
-  }
-  renderBoard();
-  renderDetail();
-  renderDispatchBoard();
+  if (orders) renderStates();
   renderHistory();
   sceneNote();
-  let heading, buttons;
-  if (orders) {
-    heading = `<div><h2>Cartas recibidas</h2>
-      <p>Toca una fila para editarla. Cada cambio guardado se autoriza también en la referencia.</p></div>`;
-    buttons = action("create", "Nueva solicitud", "plus", "primary");
-  } else if (dispatch) {
-    heading = `<div><h2>Pedidos listos para envío</h2>
-      <p>Elige hasta ${batchLimit} pedidos. Cada uno se vuelve a comprobar contra la referencia al despachar.</p></div>`;
-    buttons =
-      action("trial", "Lote de ensayo", "star") +
-      action("send", "Despachar", "truck", "primary");
-  } else {
-    heading = `<div><h2>Diferencias encontradas</h2>
-      <p>Valor autorizado en la referencia protegida frente al valor actual de la tabla operativa.</p></div>`;
-    buttons = action("refresh", "Verificar", "refresh");
-    if (session.admin)
-      buttons +=
-        action("demo", "Simular incidente", "demo") +
-        (rows.some(selectable)
-          ? action("recover", "Recuperar", "shield", "primary")
-          : "");
-  }
+  $("dispatch-board").hidden = !dispatch;
+  const buttons = orders ? action("create", "Nueva solicitud", "plus", "primary") : checkFilter(rows);
   const filters = `<div class="filters">
     <label class="search">${icon("search")}<input type="search" id="search" aria-label="Buscar solicitudes" placeholder="${orders || dispatch ? "Buscar por código, nombre o regalo" : "Buscar por código o tipo de incidente"}" value="${escape(filter.search)}"></label>
-    ${dispatch ? checkFilter(rows) : ""}
     ${orders || dispatch ? `<select id="country" aria-label="Filtrar por país">${options([["", "Todos los países"], ...countries.map((c) => [c, c])], filter.country)}</select>` : ""}
-    ${rows.some(selectable) ? '<span class="group push" id="selection"></span>' : '<span class="subtle push" id="results"></span>'}
+    ${dispatch ? "" : buttons}
+    ${rows.some(selectable) ? '<span class="group push" id="selection"></span>' : ""}
     </div>`;
-  $("toolbar").innerHTML =
-    `<div class="tools">${heading}<div class="group">${buttons}</div></div>${orders || rows.length ? filters : ""}${section === "integridad" && session.admin ? '<div class="group subtle">Lote de ensayo · ' + trial.join(" / ") + " " + action("reset", "Reiniciar lote de ensayo", "", "link") + "</div>" : ""}`;
+  $("toolbar").innerHTML = (dispatch ? buttons : "") + filters;
   renderRows();
 }
 
-// Tablero de Integridad: estado del incidente, cifras de verificación y respaldo.
-function renderBoard() {
-  const board = $("integrity-board");
-  board.hidden = section !== "integridad";
-  if (board.hidden) return;
-  const list = audit.issues;
-  const count = (type) => list.filter((issue) => issue.type === type).length;
-  const recoverable = list.length - count("unexpected");
-  const ratio = audit.expected ? audit.matching / audit.expected : 1;
-  const state = list.length
-    ? `<div class="state alert">
-        <span class="state-icon">${icon("alarm")}</span>
-        <div class="state-copy"><small>Incidente detectado</small>
-          <h2>${countLabel(list.length, "registro afectado", "registros afectados")}</h2>
-          <p>${escape(breakdown(list))}. La referencia protegida conserva la última versión autorizada de cada pedido.</p>
-          <div class="meter alert" role="img" aria-label="${Math.floor(ratio * 1000) / 10} % coincide"><span style="width:${ratio * 100}%"></span></div>
-          <p class="state-meta">${number(audit.matching)} de ${number(audit.expected)} cartas coinciden con la referencia</p></div>
-        ${
-          session.admin && recoverable
-            ? action(
-                "restore-all",
-                "Restaurar " + number(recoverable),
-                "shield",
-                "primary",
-              )
-            : ""
-        }
-      </div>`
-    : `<div class="state ok">
-        <span class="state-icon">${icon("check")}</span>
-        <div class="state-copy"><small>Sistema íntegro</small>
-          <h2>${counter("state-ok", audit.matching)} / ${number(audit.expected)} coinciden</h2>
-          <p>Cada registro activo de la tabla operativa es idéntico a su versión autorizada en la referencia.</p>
-          <div class="meter" role="img" aria-label="100 % coincide"><span style="width:100%"></span></div></div>
-      </div>`;
-  board.innerHTML = `${state}
-    ${incidentFlow()}`;
-  countUp(board);
+function showGuide(active) {
+  $("ss-infra").hidden = true;
+  $("ss-demo").hidden = section !== "mision" || !active;
+  $("integrity-board").hidden = section !== "mision" || active;
+  mission?.highlight(-1);
 }
 
-// Pruebas debajo de la tabla: árbol de Merkle, registro antes / después y servicios.
-function renderDetail() {
-  const detail = $("integrity-detail");
-  detail.hidden = section !== "integridad";
-  if (detail.hidden) return;
-  const services = session.local
-    ? ["Ensayo local", "Lambda (mismos manejadores)", "DynamoDB en memoria ×2"]
-    : [
-        "Cognito",
-        "API Gateway",
-        "Lambda ×2",
-        "DynamoDB operativa",
-        "DynamoDB referencia",
-      ];
-  detail.innerHTML = `${merklePanel(audit.merkle)}
-    ${changeLog()}
-    <div class="services"><small>Comparación completa en ${number(checkedIn)} ms · PITR activo en la referencia (35 días) · Respondieron</small>
-      ${services.map((name) => `<span class="service">${escape(name)}</span>`).join("")}
-    </div>`;
-  verifyRoutes(detail, audit.merkle);
+const scenario = {mode: "mixed", count: 2};
+const modes = [["modify", "Alterar regalos", "edit"], ["missing", "Eliminar pedidos", "box"], ["mixed", "Ataque mixto", "star"]];
+
+function renderBoard() {
+  const board = $("integrity-board");
+  if (section !== "mision") return;
+  const tree = audit.merkle;
+  const count = issues.size;
+  const available = audit.issues.filter(selectable);
+  const minimum = scenario.mode === "mixed" ? 2 : 1;
+  const controls = session.lab ? `<div class="scenarios">
+    ${modes.map(([value,label,symbol]) => `<button data-action="mode" data-id="${value}" aria-pressed="${scenario.mode === value}">${icon(symbol)}${label}</button>`).join("")}
+    </div><div class="quantity">Pedidos afectados
+    <div><button data-action="fewer" aria-label="Reducir cantidad" ${scenario.count <= minimum ? "disabled" : ""}>−</button>
+    <output>${scenario.count}</output><button data-action="more" aria-label="Aumentar cantidad" ${scenario.count >= 10 ? "disabled" : ""}>+</button></div></div>
+    ${action("attack", "Simular ataque", "demo", "primary")}` :
+    action("demo", "Simular incidente", "demo", "primary");
+  const rows = sectionRows();
+  const cards = rows.map(issue => {
+    const route = tree?.routes.find(r => r.id === issue.id);
+    const row = issue.expected || issue.actual;
+    const value = (record, key) => escape(display(record?.[key]));
+    const detail = issue.type === "modified" ? issue.fields.map(key =>
+      `<div class="comparison"><small>${escape(fieldName(key))}</small><del>${value(issue.expected,key)}</del> ${icon("right")} <b>${value(issue.actual,key)}</b></div>`).join("")
+      : `<div class="comparison">${escape(row?.regalo)} ${icon("right")} <b>${escape(incident[issue.type])}</b></div>`;
+    return `<article class="fault" data-order="${escape(issue.id)}" tabindex="0">
+      <small>${escape(issue.id)} · ${route ? "Rama " + (route.branch+1) : "Sin ruta"}</small>
+      <h3>${escape(row?.nombre)} ${escape(row?.apellido)}</h3>${detail}
+      ${selectable(issue) ? `<button class="link" data-action="fix" data-id="${escape(issue.id)}">${icon("shield")}Restaurar</button>` : "<small>Revisión manual</small>"}
+    </article>`;
+  }).join("");
+  const alarm = `<p>${escape(breakdown(rows))}</p>
+    ${available.length ? action("restore-all", "Restaurar todo (" + available.length + ")", "shield", "primary") : ""}
+    ${audit.ready.some(id => issues.has(id)) ? action("test-lot", "Probar despacho", "truck") : ""}`;
+  board.innerHTML = `<div class="mission-toolbar">
+    <h2>${count ? countLabel(count,"pedido afectado","pedidos afectados") : "Simulador de ataque"}</h2>
+    <div>${action("refresh","Verificar","refresh","link")}${action("evidence","Evidencia","shield","link")}
+    ${action("guide","Ensayo guiado","right","link")}</div></div>
+    <div class="mission-controls">${count ? alarm : session.admin ? controls : "Sistema íntegro"}</div>
+    ${count ? `<div class="faults">${cards}</div>` : ""}`;
+  for (const card of board.querySelectorAll(".fault")) {
+    for (const type of ["pointerenter","focusin","pointerleave","focusout"])
+      card.addEventListener(type, () => mission.highlight(type === "pointerenter" || type === "focusin" ? card.dataset.order : -1));
+  }
+}
+
+function showEvidence() {
+  const tree = audit.merkle;
+  const diagram = tree ? treeView({...tree, routes:tree.routes.map(r=>({...r,missing:issues.get(r.id)?.type==="missing"}))}, audit.matching, audit.expected) : "";
+  modal("Evidencia de integridad", diagram + merklePanel(tree) + changeLog() +
+    (session.admin ? action("reset", "Reiniciar lote original de tres pedidos", "", "link") : ""),
+    "", null, {wide:true});
+  verifyRoutes(dialog, tree);
 }
 
 function sceneNote() {
   const note = $("scene-note");
   const held = audit.ready.filter((id) => issues.has(id)).length;
-  const tree = audit.merkle;
-  // Evitar repetir estadísticas que ya aparecen justo debajo en las tarjetas.
-  if (section === "solicitudes" || (section === "despacho" && !held)) {
-    note.hidden = true;
-    note.textContent = "";
-    return;
-  }
-  note.hidden = false;
-  const text =
-    section === "despacho"
-      ? `${countLabel(held, "pedido listo se retendría", "pedidos listos se retendrían")}`
-      : !tree
-        ? "Verificación de Merkle pendiente"
-        : tree.match
-          ? "Estrella dorada · raíces de Merkle coinciden"
-          : `Estrella roja · ${countLabel(tree.different.length, "carta no coincide", "cartas no coinciden")}`;
-  const [first, ...rest] = text.split(" · ");
-  note.innerHTML =
-    escape(first) +
-    (rest.length ? `<span class="note-more"> · ${escape(rest.join(" · "))}</span>` : "");
-  const alert =
-    (section === "integridad" && !!tree && !tree.match) ||
-    (section === "despacho" && held > 0);
-  note.className = alert ? "scene-note alert" : "scene-note";
+  note.hidden = section !== "despacho" || !held;
+  note.textContent = note.hidden ? "" : countLabel(held, "pedido en riesgo", "pedidos en riesgo");
+  note.className = "scene-note alert";
 }
 
 // Registro antes / después: guarda en este navegador el valor autorizado y el
@@ -623,7 +588,6 @@ function trackChanges() {
 function changeLog() {
   const log = store.get(changeKey, []);
   if (!log.length) return "";
-  const openCount = log.filter((entry) => !entry.restoredAt).length;
   const rows = log
     .slice(0, 10)
     .flatMap((entry) =>
@@ -643,7 +607,7 @@ function changeLog() {
       ),
     )
     .join("");
-  return `<details class="fold change-log"${openCount ? " open" : ""}>
+  return `<details class="fold change-log">
     <summary><span class="fold-title">Registro antes / después</span><span class="fold-meta">${countLabel(log.length, "cambio", "cambios")}</span></summary>
     <div class="fold-body">
       <div class="log-table"><table>
@@ -653,104 +617,6 @@ function changeLog() {
     </div>
   </details>`;
 }
-
-// Recorrido animado del incidente: de la carta autorizada a su recuperación.
-let flowPlayed = "";
-function incidentFlow() {
-  const log = store.get(changeKey, []);
-  const active = audit.issues.length > 0;
-  const latest = log.length ? log.filter((e) => e.detectedAt === log[0].detectedAt) : [];
-  const restored =
-    !active &&
-    latest.length > 0 &&
-    latest.every((e) => e.restoredAt) &&
-    Date.now() - new Date(latest[0].restoredAt).getTime() < 60 * 60 * 1000;
-  if (!active && !restored) return "";
-  const group = active ? log.filter((e) => !e.restoredAt) : latest;
-  const tree = audit.merkle;
-  const first = group[0] || {};
-  const detected = first.detectedAt ? new Date(first.detectedAt) : null;
-  const fixed = restored ? new Date(latest[0].restoredAt) : null;
-  const at = (date) => (date ? `<time class="flow-time">${clock(date)}</time>` : "");
-  const hash = (hex) => (hex ? escape(hex.slice(0, 8)) : "—");
-  const modified = group.filter((e) => e.type === "modified");
-  const missing = group.filter((e) => e.type === "missing");
-  const odd = group.filter((e) => e.type === "unexpected");
-  const lost = (e) => e.fields[0] || { field: "", before: "", after: "" };
-  // Fichas visuales de cada paso, con los datos reales del registro.
-  const giftChip = (label) => `<span class="fx gift">🎁 ${escape(label)}</span>`;
-  const coalChip = (label) => `<span class="fx coal">${escape(label)}</span>`;
-  const arrow = '<span class="fx-arrow">→</span>';
-  const authorized = modified.length
-    ? modified.map((e) => `<span class="fx-row"><b class="fx-id">${escape(e.id)}</b>${giftChip(lost(e).before)}</span>`).join("")
-    : `<span class="fx-row">${giftChip("Versión autorizada")}</span>`;
-  const sabotage = [
-    ...modified.map(
-      (e) =>
-        `<span class="fx-row"><b class="fx-id">${escape(e.id)}</b>${giftChip(lost(e).before)}${arrow}${coalChip(lost(e).after)}</span>`,
-    ),
-    ...missing.map((e) => `<span class="fx-row"><b class="fx-id">${escape(e.id)}</b><span class="fx torn">✉ Eliminada</span></span>`),
-    ...odd.map((e) => `<span class="fx-row"><b class="fx-id">${escape(e.id)}</b><span class="fx torn">Sin referencia</span></span>`),
-  ].join("");
-  const ref = first.rootExpected || tree?.expectedRoot;
-  const ops = active ? tree?.root : first.rootAfter;
-  const stars = `<span class="fx-row"><span class="fx star ok">★ ${hash(ref)}</span><span class="fx-arrow">≠</span><span class="fx star bad">★ ${hash(ops)}</span></span>
-    ${restored ? `<span class="fx-row"><span class="fx star ok">★ ${hash(tree?.root)}</span><span class="fx-arrow">=</span><span class="fx star ok">★ ${hash(tree?.expectedRoot)}</span></span>` : ""}`;
-  const shipped = store
-    .get(historyKey, [])
-    .filter((entry) => entry.kind === "dispatched" && detected && new Date(entry.at) >= detected && (!fixed || new Date(entry.at) <= fixed))
-    .pop();
-  const boxes =
-    group
-      .map((e) => `<span class="fx box held" title="Retenida">🔒 ${escape(e.id)}</span>`)
-      .join("") + '<span class="fx box ok">✓ El resto sale</span>';
-  const recovery = restored
-    ? modified
-        .map((e) => `<span class="fx-row">${coalChip(lost(e).after)}${arrow}${giftChip(lost(e).before)}</span>`)
-        .concat(missing.map((e) => `<span class="fx-row"><span class="fx torn">✉ ${escape(e.id)}</span>${arrow}${giftChip("Restaurada")}</span>`))
-        .join("")
-    : '<span class="fx-row"><span class="fx wait">Pendiente de restaurar</span></span>';
-  const steps = [
-    ["gift", "Carta autorizada", "Referencia protegida", authorized, "ok", ""],
-    ["box", "Tabla operativa", "La copia que usa el taller", `<span class="fx-row"><span class="fx table">${number(audit.expected)} cartas</span></span>`, "ok", ""],
-    ["alarm", "Sabotaje", "Alguien alteró la tabla operativa", sabotage, restored ? "done-bad" : "bad", at(detected)],
-    ["star", "Detección", tree ? `Merkle · ${countLabel(first.compared ?? tree.compared, "nodo comparado", "nodos comparados")}` : "Comparación con la referencia", stars, active ? "bad" : "ok", at(detected)],
-    ["truck", "Despacho", shipped ? escape(shipped.text) : "Las alteradas no salen", boxes, "ok", shipped ? at(new Date(shipped.at)) : ""],
-    ["shield", "Recuperación", restored ? "Restaurado desde la referencia" : "Usa Restaurar arriba", recovery, restored ? "ok" : "wait", at(fixed)],
-  ];
-  const seconds = fixed && detected ? Math.max(0, Math.round((fixed - detected) / 1000)) : 0;
-  const lasted = seconds < 60 ? `${seconds} s` : `${Math.round(seconds / 60)} min`;
-  const summary = restored
-    ? `Resuelto en ${lasted} · ${countLabel(group.length, "carta afectada", "cartas afectadas")} · 0 pérdidas`
-    : `En curso desde las ${detected ? clock(detected) : stamp} · ${countLabel(group.length, "carta afectada", "cartas afectadas")}`;
-  const bodyHtml = `<section class="incident-flow ${active ? "alert" : "ok"} static" aria-label="Recorrido del incidente">
-    <div class="flow-head"><div><small>Recorrido del incidente</small>
-      <h3>${active ? "Así se alteraron las cartas" : "Incidente resuelto de principio a fin"}</h3>
-      <p class="flow-summary ${active ? "bad" : "ok"}">${summary}</p></div>
-      <button type="button" class="flow-replay" ${calm.matches ? "hidden" : ""}>${icon("refresh")}Repetir recorrido</button></div>
-    <ol>${steps
-      .map(
-        ([ico, title, text, viz, tone, time], i) => `<li class="${tone}" style="--i:${i}">
-        <span class="flow-dot">${icon(ico)}</span>
-        <b>${title}</b>${time}<p>${text}</p><div class="fx-box">${viz}</div></li>`,
-      )
-      .join("")}<span class="flow-token" aria-hidden="true"></span></ol>
-  </section>`;
-  if (active) return bodyHtml;
-  return `<details class="fold">
-    <summary><span class="fold-title">Recorrido del último incidente</span><span class="fold-meta">${summary}</span></summary>
-    <div class="fold-body">${bodyHtml}</div>
-  </details>`;
-}
-// Repetir recorrido: vuelve a reproducir la animación sin simular otro incidente.
-document.addEventListener("click", (event) => {
-  const button = event.target.closest?.(".flow-replay");
-  if (!button) return;
-  const flow = button.closest(".incident-flow");
-  flow.classList.remove("play", "static");
-  void flow.offsetWidth;
-  flow.classList.add("play");
-});
 
 // Árbol de Merkle (docs/propuesta-santashield.md): la estrella es la raíz.
 const shortHash = (hex) => hex.slice(0, 10) + "…" + hex.slice(-6);
@@ -766,6 +632,7 @@ function merklePanel(tree) {
         <b>${escape(route.id)}</b>
         <span>hoja ${number(route.slot + 1)} · rama ${route.branch + 1} de 8</span>
         <span>${same ? "Hoja igual a la autorizada" : "Hoja distinta de la autorizada"}</span>
+        ${same ? "" : `<small>Autorizada <code title="${route.expectedLeaf}">${shortHash(route.expectedLeaf)}</code> · Operativa <code title="${route.leaf}">${shortHash(route.leaf)}</code></small>`}
         <span class="proof">Comprobando ruta de ${tree.depth} huellas…</span>
       </li>`;
     })
@@ -832,37 +699,28 @@ async function verifyRoutes(board, tree) {
   }
 }
 
-// Tablero de Despacho: resumen compacto de verificación y envíos.
+// Los pedidos se vuelven a verificar en el servidor al confirmar el despacho.
 function renderDispatchBoard() {
+  const ids = [...chosen];
+  const held = ids.filter((id) => issues.has(id)).length;
+  const slots = Array.from({ length: batchLimit }, (_, i) =>
+    `<span class="${!ids[i] ? "" : issues.has(ids[i]) ? "alarm" : "ready"}">${icon("gift")}</span>`);
+  const items = ids.map((id) => {
+    const row = issues.get(id)?.expected || byId.get(id);
+    return `<li><span>${escape(row?.nombre)} ${escape(row?.apellido)}
+      <small class="${issues.has(id) ? "bad" : ""}">${escape(id)} · ${issues.has(id) ? "Se retendrá" : escape(row?.regalo)}</small></span>
+      ${iconAction("remove", "Quitar " + id, "close", id)}</li>`;
+  });
   const board = $("dispatch-board");
-  board.hidden = section !== "despacho";
-  if (board.hidden) return;
-  const ready = audit.ready;
-  const held = ready.filter((id) => issues.has(id));
-  const count = (state) =>
-    data.filter((row) => row.estado_entrega === state).length;
-  board.innerHTML = `<div class="cards">
-      <article class="card">
-        <small>Pasan la verificación</small>
-        <strong class="good">${counter("ready-ok", ready.length - held.length)}<span class="of"> / ${number(ready.length)}</span></strong>
-        <div class="meter ${held.length ? "alert" : ""}"><span style="width:${ready.length ? ((ready.length - held.length) / ready.length) * 100 : 100}%"></span></div>
-      </article>
-      <article class="card">
-        <small>Se retendrían</small>
-        <strong class="${held.length ? "bad" : ""}">${counter("ready-held", held.length)}</strong>
-        <p>${held.length ? escape(held.slice(0, 4).join(", ") + (held.length > 4 ? "…" : "")) : "Sin diferencias"}</p>
-      </article>
-      <article class="card">
-        <small>Enviados · Entregados</small>
-        <strong>${counter("sent", count("Enviado"))}<span class="of"> · ${number(count("Entregado"))}</span></strong>
-      </article>
-    </div>
-    ${
-      held.length
-        ? `<div class="notice alert">${icon("alarm")}<p><b>${countLabel(held.length, "pedido listo no coincide", "pedidos listos no coinciden")} con la referencia.</b> Si entran en un lote, quedarán retenidos y el resto saldrá con normalidad.</p>${action("inspect", "Ver en Integridad", "shield")}</div>`
-        : ""
-    }`;
-  countUp(board);
+  board.innerHTML = `<div class="row"><h2>Mi lote</h2><b>${ids.length} / ${batchLimit}</b></div>
+    <div class="slots" aria-hidden="true">${slots.join("")}</div>
+    <div class="forecast-line" role="status">${ids.length
+      ? `<span class="good">${ids.length - held} para enviar</span>${held ? ` · <span class="bad">${held} se retendrían</span>` : ""}`
+      : "Selecciona pedidos o carga el lote de ensayo."}</div>
+    ${items.length ? `<ul>${items.join("")}</ul>` : ""}
+    ${action("send", "Despachar lote", "truck", "primary")}
+    ${ids.length ? action("unselect", "Vaciar lote", "", "link") : action("trial", "Cargar lote de ensayo", "star")}`;
+  board.querySelector('[data-action="send"]').disabled = !ids.length;
 }
 
 function renderHistory() {
@@ -871,7 +729,7 @@ function renderHistory() {
   const list = store
     .get(historyKey, [])
     .filter((entry) => !dispatch || entry.kind === "dispatched");
-  block.hidden = (!dispatch && section !== "integridad") || (dispatch && !list.length);
+  block.hidden = !dispatch || !list.length;
   if (block.hidden) return;
   const when = (iso) => {
     const date = new Date(iso);
@@ -953,66 +811,10 @@ const display = (value) =>
     : String(value);
 const fieldName = (field) =>
   Object.hasOwn(labels, field) ? labels[field] : field;
-const statusName = (value) =>
-  statuses.find(([name]) => name === value)?.[1] ?? value;
-function summary(row) {
-  return row
-    ? `${display(row.nombre)} ${display(row.apellido)} · ${display(row.regalo)} × ${display(row.cantidad)} · ${statusName(row.estado_entrega)}`
-    : "Sin registro";
-}
-function lines(values, tone = "") {
-  return values
-    .map(
-      (value) =>
-        `<div class="line ${tone}" title="${escape(value)}">${escape(value)}</div>`,
-    )
-    .join("");
-}
-// Cada campo cambiado ocupa una línea, alineada entre las tres columnas.
-function issueCells(row) {
-  let fields, before, after;
-  if (row.type === "modified") {
-    fields = row.fields.map(fieldName);
-    before = lines(
-      row.fields.map((f) => display(row.expected?.[f])),
-      "good",
-    );
-    after = lines(
-      row.fields.map((f) => display(row.actual?.[f])),
-      "bad",
-    );
-  } else {
-    fields = ["Registro completo"];
-    before =
-      row.type === "missing"
-        ? lines([summary(row.expected)], "good wrap")
-        : lines(["Sin versión autorizada"], "muted");
-    after =
-      row.type === "missing"
-        ? lines(["Eliminado de la tabla operativa"], "bad")
-        : lines([summary(row.actual)], "bad wrap");
-  }
-  return `<td class="lines" data-label="Campo">${lines(fields, "field")}</td>
-    <td class="lines" data-label="Valor original (referencia)">${before}</td>
-    <td class="lines" data-label="Valor actual (operativa)">${after}</td>`;
-}
 function renderRow(row) {
   const id = rowId(row),
     issue = issues.get(id);
-  const code = `<td class="id">${escape(id)}</td>`;
   const open = `<tr class="${issue ? "problem" : chosen.has(id) ? "selected" : ""}">`;
-  if (section === "integridad") {
-    const note =
-      row.type === "unexpected"
-        ? "<small>Requiere revisión manual</small>"
-        : "";
-    return (
-      open +
-      (session.admin ? checkCell(id, selectable(row)) : "") +
-      code +
-      `<td data-label="Incidente">${pill(incident[row.type], row.type === "modified" ? "warn" : "alarm")}${note}</td>${issueCells(row)}</tr>`
-    );
-  }
   const dispatch = section === "despacho";
   const status = statuses.find(([name]) => name === row.estado_entrega);
   const label = issue
@@ -1035,46 +837,15 @@ function renderRow(row) {
   return (
     open +
     (dispatch ? checkCell(id) : "") +
-    code +
-    `
-    <td class="name" data-label="Destinatario">${escape(row.nombre)} ${escape(row.apellido)}</td>
-    <td data-label="Destino">${escape(row.ciudad)}, ${escape(row.pais)}</td>
+    `<td class="name" data-label="Destinatario"><span>${escape(row.nombre)} ${escape(row.apellido)}<small class="id">${escape(id)}</small></span></td>
+    <td data-label="Destino"><span>${escape(row.ciudad)}<small>${escape(row.pais)}</small></span></td>
     <td data-label="Regalo">${escape(row.regalo)} ${row.cantidad > 1 ? " × " + escape(row.cantidad) : ""}</td>
     <td data-label="${dispatch ? "Integridad" : "Estado"}">${label}</td>
     ${dispatch ? "" : `<td class="edit">${actionButton}</td>`}</tr>`
   );
 }
-// Barra fija con la previsión del lote: qué saldría y qué quedaría retenido.
-function renderBatchBar() {
-  const bar = $("batch-bar");
-  const show = section === "despacho" && chosen.size > 0;
-  bar.hidden = !show;
-  document.body.classList.toggle("has-bar", show);
-  if (!show) return;
-  const ids = [...chosen];
-  const held = ids.filter((id) => issues.has(id)).length;
-  bar.innerHTML = `<div class="batch-copy"><b>${countLabel(ids.length, "pedido seleccionado", "pedidos seleccionados")}</b>
-      <span class="good">${icon("check")}${number(ids.length - held)} saldrían</span>
-      ${held ? `<span class="bad">${icon("alarm")}${number(held)} se retendrían</span>` : ""}</div>
-    <div class="group">${action("unselect", "Limpiar", "", "link")}${action("send", "Despachar " + number(ids.length), "truck", "primary")}</div>`;
-}
-// En Integridad, las filas se agrupan por tipo de incidente.
-function body(rows, filtered, columns) {
-  let previous;
-  return rows
-    .map((row) => {
-      let head = "";
-      if (section === "integridad" && row.type !== previous) {
-        previous = row.type;
-        const n = filtered.filter((item) => item.type === row.type).length;
-        head = `<tr class="group-row ${row.type}"><th colspan="${columns}" scope="rowgroup">${groupTitles[row.type]} · ${number(n)}</th></tr>`;
-      }
-      return head + renderRow(row);
-    })
-    .join("");
-}
 function renderRows() {
-  const { rows, filtered, total, pages, start } = currentRows();
+  const { rows, total, pages, start } = currentRows();
   const orders = section === "solicitudes",
     dispatch = section === "despacho";
   const check = !orders && (dispatch || session.admin);
@@ -1083,60 +854,22 @@ function renderRows() {
   const empty = sectionRows().length === 0;
   if ($("selection")) {
     $("selection").innerHTML =
-      `<span class="subtle">${countLabel(chosen.size, "seleccionado")} · máximo ${batchLimit} por lote</span>
-      ${pageIds.length ? action("page", all ? "Quitar página" : "Seleccionar página", "", "link") : ""}
-      ${chosen.size ? action("unselect", "Limpiar", "", "link") : ""}`;
+      (pageIds.length ? action("page", all ? "Quitar página" : "Seleccionar página", "", "link") : "") +
+      (!dispatch && chosen.size ? action("unselect", "Limpiar", "", "link") : "");
   }
-  renderBatchBar();
-  if ($("results"))
-    $("results").textContent =
-      number(total) + (total === 1 ? " resultado" : " resultados");
-  const confirm = document.querySelector(
-    '[data-action="send"],[data-action="recover"]',
-  );
-  if (confirm) {
-    confirm.disabled = chosen.size === 0;
-    if (chosen.size)
-      confirm.innerHTML =
-        (dispatch
-          ? icon("truck") + "Despachar"
-          : icon("shield") + "Recuperar") +
-        " (" +
-        chosen.size +
-        ")";
-    else
-      confirm.innerHTML = dispatch
-        ? icon("truck") + "Despachar"
-        : icon("shield") + "Recuperar";
-  }
+  if (dispatch) renderDispatchBoard();
   if (!total) {
-    const healthy = empty && section === "integridad";
-    if (healthy) {
-      $("listing").innerHTML =
-        `<div class="empty-ok"><span class="ok-badge">${icon("check")}</span><div><b>Sin diferencias</b><p>Los ${number(audit.expected)} registros activos coinciden campo por campo con la referencia protegida.</p></div></div>`;
-    } else {
-      const name =
-        empty && dispatch ? "Sin solicitudes listas para envío" : "Sin resultados";
-      const help =
-        empty && dispatch
-          ? "En Solicitudes, cambia un pedido a Listo para envío."
-          : "Prueba con otro código, destinatario o país.";
-      $("listing").innerHTML =
-        `<div class="empty"><span class="tile all">${icon(dispatch ? "truck" : "search")}</span><h3>${name}</h3><p>${help}</p>
-        ${!empty ? action("clear", "Limpiar filtros") : ""}</div>`;
-    }
+    const name =
+      empty && dispatch ? "Sin solicitudes listas para envío" : "Sin resultados";
+    const help =
+      empty && dispatch
+        ? "En Solicitudes, cambia un pedido a Listo para envío."
+        : "Prueba con otro código, destinatario o país.";
+    $("listing").innerHTML =
+      `<div class="empty"><span class="tile all">${icon(dispatch ? "truck" : "search")}</span><h3>${name}</h3><p>${help}</p>
+      ${!empty ? action("clear", "Limpiar filtros") : ""}</div>`;
   } else {
-    const headers =
-      section === "integridad"
-        ? [
-            "Código",
-            "Incidente",
-            "Campo",
-            "Valor original (referencia)",
-            "Valor actual (operativa)",
-          ]
-        : [
-            "Código",
+    const headers = [
             "Destinatario",
             "Destino",
             dispatch ? "Regalo autorizado" : "Regalo",
@@ -1145,9 +878,9 @@ function renderRows() {
     $("listing").innerHTML = `<table aria-label="${titles[section]}"><thead><tr>
       ${check ? '<th aria-label="Seleccionar"></th>' : ""}
       ${headers.map((header) => '<th scope="col">' + header + "</th>").join("")}
-      ${orders ? '<th aria-label="Acciones"></th>' : ""}</tr></thead><tbody>${body(rows, filtered, headers.length + (check ? 1 : 0) + (orders ? 1 : 0))}</tbody></table>`;
+      ${orders ? '<th aria-label="Acciones"></th>' : ""}</tr></thead><tbody>${rows.map(renderRow).join("")}</tbody></table>`;
   }
-  $("pages").hidden = !total;
+  $("pages").hidden = pages <= 1;
   $("pages").innerHTML =
     `<span>${number(start + 1)}–${number(start + rows.length)} de ${number(total)}</span>
     <div class="group"><button data-action="prev" aria-label="Página anterior" ${filter.page <= 1 ? "disabled" : ""}>${icon("back")}</button>
@@ -1285,7 +1018,7 @@ function editOrder(original) {
         "Eliminar " + id,
         "<p>Se retirará la solicitud de la tabla operativa y se guardará una cancelación en la referencia. La recuperación no la volverá a crear.</p>" +
           (trial.includes(id)
-            ? '<p class="error">Esta cancelación dejará inutilizable el lote de ensayo. Para practicar un borrado recuperable, cancela esta acción y usa Simular incidente en Integridad.</p>'
+            ? '<p class="error">Esta cancelación dejará inutilizable el lote de ensayo. Para practicar un borrado recuperable, cancela esta acción y usa el simulador de Misión 3D.</p>'
             : ""),
         "Eliminar solicitud",
         () =>
@@ -1349,8 +1082,8 @@ function confirmBatch(dispatch, ids = Array.from(chosen)) {
         }</div>`;
       if (section !== "mision") {
         report(
-          `Despacho · ${countLabel(sent.length, "enviado")} · ${countLabel(held.length, "retenido")}`,
-          `<div class="outcome">
+          `Despacho · ${countLabel(sent.length, "enviado")} · ${countLabel(held.length, "retenido")}${skipped.length ? " · " + countLabel(skipped.length, "omitido") : ""}`,
+          `<details><summary>Ver resultado por pedido</summary><div class="outcome">
               ${column(
                 "good",
                 "Enviados",
@@ -1370,11 +1103,11 @@ function confirmBatch(dispatch, ids = Array.from(chosen)) {
                   (id) => `<li><b>${escape(id)}</b> · ya no estaba listo</li>`,
                 ),
               )}
-            </div>` +
+            </div></details>` +
             (held.length
               ? `<div class="group">${action("inspect", "Revisar integridad", "shield")}</div>`
               : ""),
-          held.length > 0,
+          held.length > 0 || skipped.length > 0,
         );
       }
       remember(
@@ -1414,6 +1147,8 @@ function confirmRecovery(ids, title) {
 function recoverIds(ids) {
   run("Recuperando registros…", async () => {
     const start = performance.now();
+    const previousRoutes = audit.merkle?.routes || [];
+    $("report").hidden = true;
     const chunks = [];
     for (let i = 0; i < ids.length; i += batchLimit)
       chunks.push(ids.slice(i, i + batchLimit));
@@ -1448,13 +1183,13 @@ function recoverIds(ids) {
       })
       .join("");
     const clean = issues.size === 0;
-    report(
-      `Recuperación · ${countLabel(repaired.length, "reparado")} · ${countLabel(conflicts.length, "conflicto")}`,
-      `<p class="verdict ${clean ? "ok" : "alert"}">${icon(clean ? "check" : "alarm")}${number(audit.matching)} / ${number(audit.expected)} coinciden con la referencia</p>` +
-        (evidence ? "<ul>" + evidence + "</ul>" : "") +
+    const restored = previousRoutes.filter(r => repaired.includes(r.id) && !issues.has(r.id));
+    if (section === "mision") requestAnimationFrame(() => mission.impact(restored, true));
+    if (section !== "mision" || conflicts.length || skipped.length) report(
+      `Recuperación · ${countLabel(repaired.length, "reparado")} en ${elapsed} s${conflicts.length ? " · " + countLabel(conflicts.length, "conflicto") : ""}`,
+      (evidence ? `<details><summary>Ver pedidos restaurados</summary><ul>${evidence}</ul></details>` : "") +
         listIds("Sin cambios", skipped) +
         listIds("Revisar otra vez", conflicts) +
-        `<p>Recuperación y verificación en ${elapsed} s · ${countLabel(issues.size, "diferencia pendiente", "diferencias pendientes")}.</p>` +
         (audit.ready.length
           ? `<div class="group">${action("dispatch", "Ir al despacho", "truck")}</div>`
           : ""),
@@ -1479,6 +1214,21 @@ function recoverIds(ids) {
   });
 }
 
+function launchScenario() {
+  if (!session.lab || !session.admin || issues.size) return;
+  run("Preparando el ensayo local…", async () => {
+    $("report").hidden = true;
+    const {ids} = await api("/lab","POST",scenario);
+    resetFilters();
+    await load();
+    if (section === "mision") {
+      const targets = audit.merkle.routes.filter(r => ids.includes(r.id) && issues.has(r.id));
+      if (targets.length !== ids.length) throw new Error("Verifica los resultados del ensayo.");
+      requestAnimationFrame(() => mission.impact(targets, false));
+    }
+  });
+}
+
 function simulation(reset) {
   const explanation = reset
     ? "Restablecer NAV-0001, NAV-0013 y NAV-0014 en ambas tablas a sus valores de inicio del concurso. Se perderán los cambios de estos tres pedidos."
@@ -1500,7 +1250,10 @@ function simulation(reset) {
         resetFilters();
         $("report").hidden = true;
         await load();
-        if (section === "mision") return;
+        if (section === "mision") {
+          if (!reset) mission.impact((audit.merkle?.routes || []).filter(r => trial.includes(r.id) && issues.has(r.id)), false);
+          return;
+        }
         if (reset) {
           report(
             "Lote de ensayo reiniciado",
@@ -1508,12 +1261,6 @@ function simulation(reset) {
           );
           notify("Lote de ensayo reiniciado");
         } else {
-          report(
-            "Incidente simulado",
-            `<p>Comprueba el despacho del lote de ensayo antes de recuperar los datos.</p>
-          <div class="group">${action("trial-link", "Probar despacho", "truck", "primary")}</div>`,
-            true,
-          );
           notify(
             "Incidente simulado · " + countLabel(issues.size, "diferencia"),
             "warn",
@@ -1531,6 +1278,7 @@ function chooseTrial() {
     .forEach((id) => chosen.add(id));
   render();
   const unavailable = trial.filter((id) => !chosen.has(id));
+  if (!unavailable.length) return;
   report(
     "Lote de ensayo",
     listIds("Seleccionados", [...chosen]) +
@@ -1560,7 +1308,7 @@ function onAction(target) {
       editOrder(byId.get(id));
       break;
     case "filter":
-      filter.state = id;
+      filter.state = filter.state === id ? "" : id;
       filter.page = 1;
       render();
       break;
@@ -1578,6 +1326,10 @@ function onAction(target) {
       filter.page += key === "next" ? 1 : -1;
       renderRows();
       $("toolbar").scrollIntoView({ block: "start" });
+      break;
+    case "remove":
+      chosen.delete(id);
+      renderRows();
       break;
     case "unselect":
       chosen.clear();
@@ -1603,8 +1355,8 @@ function onAction(target) {
       break;
     case "restore-all":
       confirmRecovery(
-        audit.issues
-          .filter((issue) => issue.type !== "unexpected")
+        currentRows().filtered
+          .filter(selectable)
           .map((issue) => issue.id),
         "Restaurar registros afectados",
       );
@@ -1613,6 +1365,42 @@ function onAction(target) {
       store.set(historyKey, []);
       renderHistory();
       break;
+    case "guide":
+      showGuide(true);
+      break;
+    case "laboratory":
+      showGuide(false);
+      renderBoard();
+      break;
+    case "evidence":
+      showEvidence();
+      break;
+    case "mode":
+      scenario.mode = id;
+      if (id === "mixed") scenario.count = Math.max(2, scenario.count);
+      renderBoard();
+      break;
+    case "fewer":
+    case "more":
+      scenario.count = Math.min(10, Math.max(scenario.mode === "mixed" ? 2 : 1, scenario.count + (key === "more" ? 1 : -1)));
+      renderBoard();
+      break;
+    case "attack":
+      launchScenario();
+      break;
+    case "fix":
+      if (issues.has(id) && selectable(issues.get(id))) confirmRecovery([id], "Restaurar " + id);
+      break;
+    case "test-lot": {
+      const ids = audit.ready.filter(code => issues.has(code)).slice(0, batchLimit - 1);
+      const safe = audit.ready.find(code => !issues.has(code));
+      if (safe) ids.push(safe);
+      history.pushState(null, "", "#despacho");
+      setupSection();
+      ids.forEach(code => chosen.add(code));
+      render();
+      break;
+    }
     case "demo":
       simulation(false);
       break;
@@ -1620,7 +1408,7 @@ function onAction(target) {
       simulation(true);
       break;
     case "inspect":
-      location.hash = "integridad";
+      location.hash = "mision";
       break;
     case "dispatch":
       location.hash = "despacho";
@@ -1637,7 +1425,11 @@ function onAction(target) {
 }
 document.addEventListener("click", (event) => {
   const button = event.target.closest("button[data-action]");
-  if (button) onAction(button);
+  const arc = event.target.closest("#stats circle[data-state]");
+  if (arc) {
+    const phase = [...$("stats").querySelectorAll(".phase")].find((item) => item.dataset.id === arc.dataset.state);
+    phase?.click();
+  } else if (button) onAction(button);
 });
 $("toolbar").addEventListener("input", (event) => {
   const field = event.target;
@@ -1832,6 +1624,7 @@ async function animateDispatch(sent, held = []) {
 function executeMission(label, change, step) {
   run(label, async () => {
     $("report").hidden = true;
+    const previous = audit.merkle?.routes || [];
     const result = await change();
     if (step === 3) remember("recovered", trial.slice(0, 2).join(", "));
     if (result?.sent)
@@ -1842,6 +1635,7 @@ function executeMission(label, change, step) {
           result.sent.join(", "),
       );
     await load();
+    if (step === 3 && section === "mision") mission.impact(previous.filter(r => result?.repaired?.includes(r.id) && !issues.has(r.id)), true);
     if (result && (result.sent || result.held))
       void animateDispatch(result.sent || [], result.held || []);
   });
@@ -1860,7 +1654,7 @@ function openCargo({ routes, index, cargo, focus }) {
   <label class="cargo-route">Destino<select id="cargo-city">${options}</select></label>
   <div class="row cargo-totals" aria-live="polite" id="cargo-count"></div>
   <div id="cargo-list"></div>
-  <p class="fine">Hasta ${batchLimit} pedidos por viaje. Los retenidos se revisan en <a href="#integridad">Integridad</a>.</p>`,
+  <p class="fine">Hasta ${batchLimit} pedidos por viaje. Los retenidos se revisan en <a href="#mision">Misión 3D</a>.</p>`,
     "Revisar despacho",
     (form) => {
       const ids = new FormData(form).getAll("cargo");
@@ -1940,6 +1734,12 @@ async function start() {
     execute: executeMission,
     simulation,
     openCargo,
+  });
+  $("status-pill").addEventListener("click", () => {
+    if (section === "mision" && audit) {
+      showGuide(false);
+      renderBoard();
+    }
   });
   setupAccountMenu();
   setupFullscreen();

@@ -69,7 +69,7 @@ class LocalHandler(BaseHTTPRequestHandler):
         if self.command != "GET":
             return self.reply(405, {"error": "Método no admitido."})
         if path == "/config.json":
-            return self.reply(200, {"local": True, "apiUrl": "/api"})
+            return self.reply(200, {"local": True, "lab": True, "apiUrl": "/api"})
         asset = "index.html" if path == "/" else path.lstrip("/")
         if not re.fullmatch(r"[a-zA-Z0-9_./-]+", asset):
             return self.reply(404, {"error": "Archivo no encontrado."})
@@ -134,6 +134,7 @@ def main():
 
     with mock_aws(config={"core": {"service_whitelist": ["dynamodb"]}}):
         import demo
+        import laboratorio
         import management
         import recovery
 
@@ -143,7 +144,7 @@ def main():
                 ("GET /orders", "POST /orders", "PUT /orders/{id}", "DELETE /orders/{id}",
                  "POST /dispatch", "POST /practice-reset"), management.handler)
             server.routes.update({"GET /audit": recovery.handler, "POST /recover": recovery.handler,
-                                  "POST /demo": demo.handler})
+                                  "POST /demo": demo.handler, "POST /lab": laboratorio.handler})
             print(f"Ensayo local en http://127.0.0.1:{server.server_port} · 1.000 solicitudes "
                   "en memoria. Ctrl+C para detener.", flush=True)
             try:

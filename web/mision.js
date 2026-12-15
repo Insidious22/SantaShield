@@ -410,7 +410,7 @@ export function createMission({
     );
     renderTickets();
     atlas ??= createStage(q(".stage"), cities, visit);
-    atlas.sync(rows, trial, step, audit.merkle);
+    atlas.sync(rows, trial, step, audit.merkle, issues);
     syncMotionButton();
     focus(
       previous != null && previousStep === step
@@ -575,5 +575,5 @@ export function createMission({
     await done;
     syncMotionButton();
   }
-  return { sync, playDispatch, fly: (sent) => playDispatch(sent, []) };
+  return { sync, playDispatch, highlight: branch => atlas?.highlight(branch), impact: (routes, repair) => atlas?.impact(routes, repair), fly: (sent) => playDispatch(sent, []) };
 }

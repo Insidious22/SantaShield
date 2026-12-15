@@ -11,3 +11,17 @@ web/config.json
 *.log
 *.zip
 node_modules/
+watch/.gradle/
+watch/build/
+watch/app/build/
+watch/local.properties
+watch/.kotlin/
+.idea/
+*.iml
+*.apk
+*.aab
+*.jks
+*.keystore
+*.dpapi
+*.key
+credentials*
