@@ -57,11 +57,19 @@ export function createMission({
 }) {
   const root = document.getElementById("ss-atlas");
   const q = (s) => root.querySelector(s);
-  const tickets = [...document.querySelectorAll(".ticket")];
+  const tickets = [...root.querySelectorAll(".ticket")];
+  const lotEl = q(".lot");
+  const footerEl = q("#ss-demo .footer");
 
   const input = q("#ss-present"),
     select = q("#ss-place"),
     error = q("[role=alert]");
+  const stageIcons = {
+    pause:
+      '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
+    play:
+      '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5.5v13l11-6.5Z"/></svg>',
+  };
   const cities = places.map(([name, country, , x, y]) => [
     name,
     country,
@@ -70,14 +78,15 @@ export function createMission({
     y,
   ]);
   const cityIndex = new Map(places.map((c, i) => [c[2], i]));
-  const fmt = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   let step = 0,
     orders,
     issues,
     atlas,
     locations = [],
     available = false,
-    ready = [];
+    ready = [],
+    lastRootHash = "",
+    freshTimer = 0;
   function focus(index) {
     const dest = cities[index]?.[2] ? index : -1;
     select.value = String(dest);
@@ -102,6 +111,121 @@ export function createMission({
   }
   q(".aws").onclick = q(".back").onclick = showDetails;
   q(".home").onclick = () => visit(-1);
+  const motionBtn = q(".motion-toggle");
+  const motionTip = q("#tip-motion");
+  function syncMotionButton() {
+    if (!motionBtn || !atlas) return;
+    const paused = atlas.isPaused();
+    const label = paused ? "Reanudar animación" : "Pausar animación";
+    motionBtn.setAttribute("aria-label", label);
+    motionBtn.setAttribute("aria-pressed", String(paused));
+    const slot = motionBtn.querySelector("[data-icon]");
+    if (slot) slot.innerHTML = paused ? stageIcons.play : stageIcons.pause;
+    if (motionTip) motionTip.textContent = label;
+  }
+  if (motionBtn) {
+    motionBtn.onclick = () => {
+      if (!atlas) return;
+      atlas.setPaused(!atlas.isPaused());
+      syncMotionButton();
+    };
+  }
+
+  // Tooltips accesibles (popover="hint" + interestfor con fallback limpio y WCAG 1.4.13).
+  (() => {
+    const hasNativeInterest =
+      "interestForElement" in HTMLButtonElement.prototype;
+    const hasPopover = Object.hasOwn(HTMLElement.prototype, "popover");
+    const hasAnchor = CSS.supports("position-area", "block-end");
+    const probe = document.createElement("div");
+    if (hasPopover) probe.setAttribute("popover", "hint");
+    const hasHint = hasPopover && probe.popover === "hint";
+
+    const triggers = [...root.querySelectorAll("button[interestfor]")];
+    const hideAll = (except) => {
+      for (const btn of triggers) {
+        const tip = document.getElementById(btn.getAttribute("interestfor"));
+        if (!tip || tip === except) continue;
+        try {
+          if (hasPopover && tip.matches(":popover-open")) tip.hidePopover();
+          else tip.classList.remove(":popover-open");
+        } catch {}
+      }
+    };
+    const placeFallback = (btn, tip) => {
+      if (hasAnchor) return;
+      const br = btn.getBoundingClientRect();
+      const tr = tip.getBoundingClientRect();
+      const left = Math.max(
+        10,
+        Math.min(
+          br.left + br.width / 2 - tr.width / 2,
+          window.innerWidth - tr.width - 10,
+        ),
+      );
+      const top =
+        br.top - tr.height - 8 >= 8 ? br.top - tr.height - 8 : br.bottom + 8;
+      tip.style.left = left + "px";
+      tip.style.top = top + "px";
+    };
+
+    if (!hasNativeInterest || !hasHint) {
+      for (const btn of triggers) {
+        const tip = document.getElementById(btn.getAttribute("interestfor"));
+        if (!tip) continue;
+        let closeTimer = 0;
+        const show = () => {
+          clearTimeout(closeTimer);
+          hideAll(tip);
+          try {
+            if (hasPopover) {
+              if (!tip.matches(":popover-open")) tip.showPopover({ source: btn });
+            } else {
+              tip.classList.add(":popover-open");
+            }
+          } catch {
+            tip.classList.add(":popover-open");
+          }
+          placeFallback(btn, tip);
+        };
+        const scheduleHide = () => {
+          clearTimeout(closeTimer);
+          closeTimer = setTimeout(() => {
+            try {
+              if (hasPopover && tip.matches(":popover-open")) tip.hidePopover();
+              else tip.classList.remove(":popover-open");
+            } catch {
+              tip.classList.remove(":popover-open");
+            }
+          }, 120);
+        };
+        btn.addEventListener("pointerenter", show);
+        btn.addEventListener("pointerleave", scheduleHide);
+        btn.addEventListener("focus", show);
+        btn.addEventListener("blur", scheduleHide);
+        tip.addEventListener("pointerenter", () => clearTimeout(closeTimer));
+        tip.addEventListener("pointerleave", scheduleHide);
+      }
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") hideAll();
+      });
+    } else if (!hasAnchor) {
+      for (const btn of triggers) {
+        const tip = document.getElementById(btn.getAttribute("interestfor"));
+        tip?.addEventListener("toggle", (e) => {
+          if (e.newState === "open") placeFallback(btn, tip);
+        });
+      }
+    }
+  })();
+
+  function pulseFooter() {
+    if (!footerEl) return;
+    clearTimeout(freshTimer);
+    footerEl.classList.add("is-fresh");
+    freshTimer = setTimeout(() => footerEl.classList.remove("is-fresh"), 2600);
+  }
+  q("#sync")?.addEventListener("click", pulseFooter);
   select.onchange = () => visit(Number(select.value));
   tickets.forEach((el, i) => (el.onclick = () => visit(locations[i])));
   // La fase se reconstruye desde los pedidos. Recargar la página no envía ni restablece datos.
@@ -137,13 +261,20 @@ export function createMission({
     return a.regalo === "Bicicleta" ? 0 : 1;
   }
   function renderTickets() {
+    const hideAll = session.admin && step === 0;
+    const singleCamila = session.admin && step === 1;
+    if (lotEl) {
+      lotEl.hidden = hideAll;
+      lotEl.dataset.mode = singleCamila ? "single" : "compact";
+    }
     tickets.forEach((el, k) => {
+      el.hidden = hideAll || (singleCamila && k !== 0);
       const id = trial[k],
         row = orders.get(id),
         issue = issues.get(id),
         base = issue?.expected || row;
       const sent = row?.estado_entrega === "Enviado";
-      el.dataset.code = issue ? "held" : "ok";
+      el.dataset.code = issue ? "held" : sent ? "sent" : "ok";
       el.querySelector(".row b").textContent =
         base?.nombre === "Nicolas"
           ? "Nicolás"
@@ -227,7 +358,7 @@ export function createMission({
             "Reiniciar lote de ensayo",
           ]);
     q(".step").textContent =
-      (available ? "0" + (step + 1) + " / 06 · " : "") + caption;
+      (available ? "Paso 0" + (step + 1) + " / 06 · " : "") + caption;
     q(".summary h2").textContent = title;
     q(".summary p").textContent = text;
     q(".next span").textContent = action;
@@ -246,22 +377,28 @@ export function createMission({
     q("#ss-function").textContent =
       notes[step] ||
       "Gestión verifica las cartas seleccionadas y omite las que ya salieron del taller.";
-    q(".count b").textContent = fmt(audit.matching);
-    q(".count span").textContent = " / " + fmt(audit.expected);
     const tree = audit.merkle;
+    const time = new Date().toLocaleTimeString("es-EC", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    const rootShort = tree?.root ? tree.root.slice(0, 8) : "";
     q("#verification").textContent =
-      "Verificación " +
-      new Date().toLocaleTimeString("es-EC") +
+      (tree
+        ? "SHA-256 · " +
+          rootShort +
+          (tree.match ? " ✓" : " ≠ " + tree.expectedRoot.slice(0, 8))
+        : "SHA-256 · pendiente") +
       " · " +
       issues.size +
       (issues.size === 1 ? " diferencia" : " diferencias") +
-      (tree
-        ? " · Estrella " +
-          tree.root.slice(0, 8) +
-          (tree.match ? " = " : " ≠ ") +
-          tree.expectedRoot.slice(0, 8) +
-          (tree.match ? " (raíces coinciden)" : " (raíces difieren)")
-        : " · Estrella: verificación pendiente");
+      " · " +
+      time;
+    const hasAlert = issues.size > 0 || Boolean(tree && !tree.match);
+    footerEl?.classList.toggle("is-alert", hasAlert);
+    if (lastRootHash && rootShort && lastRootHash !== rootShort) pulseFooter();
+    if (rootShort) lastRootHash = rootShort;
     q("canvas.sky").setAttribute(
       "aria-label",
       audit.matching +
@@ -274,6 +411,7 @@ export function createMission({
     renderTickets();
     atlas ??= createStage(q(".stage"), cities, visit);
     atlas.sync(rows, trial, step, audit.merkle);
+    syncMotionButton();
     focus(
       previous != null && previousStep === step
         ? previous
@@ -369,23 +507,73 @@ export function createMission({
     focus(-1);
     showCargo();
   };
-  async function fly(sent) {
-    const stops = new Map();
+  async function playDispatch(sent = [], held = []) {
+    if (!atlas) return;
+    const sentStops = [];
+    const seenSent = new Set();
     for (const id of sent) {
       const order = orders.get(id);
       const index = cityIndex.get(order?.ciudad);
       if (
         index != null &&
         !issues.has(id) &&
-        order.estado_entrega === "Enviado"
-      )
-        stops.set(index, id);
+        order?.estado_entrega === "Enviado" &&
+        !seenSent.has(index)
+      ) {
+        seenSent.add(index);
+        sentStops.push({ city: index, id });
+      }
     }
-    // El informe conserva el detalle del lote completo, incluso en rutas largas.
-    for (const [index, id] of [...stops].slice(0, 3)) {
-      focus(index);
-      if (!(await atlas.fly(index, id))) break;
+    const heldCities = [];
+    const seenHeld = new Set();
+    for (const entry of held) {
+      const id = typeof entry === "string" ? entry : entry?.id;
+      const order = issues.get(id)?.expected || orders.get(id);
+      const index = cityIndex.get(order?.ciudad);
+      if (index != null && !seenHeld.has(index)) {
+        seenHeld.add(index);
+        heldCities.push(index);
+      }
     }
+    const sentCount = sent.length;
+    const heldCount = held.length;
+    const heldPart = heldCount
+      ? ` · ${heldCount} ${heldCount === 1 ? "retenido" : "retenidos"}`
+      : "";
+    let summaryText;
+    if (sentCount > 0) {
+      const names = sentStops.map((s) => cities[s.city]?.[0]).filter(Boolean);
+      const destPart =
+        names.length === 1
+          ? ` a ${names[0]}`
+          : names.length === 2
+            ? ` a ${names[0]} y ${names[1]}`
+            : names.length > 2
+              ? ` a ${names.length} destinos`
+              : "";
+      summaryText = `✓ ${sentCount} ${sentCount === 1 ? "enviado" : "enviados"}${destPart}${heldPart}`;
+    } else {
+      summaryText = `✕ 0 enviados${heldPart || " · lote retenido"}`;
+    }
+
+    const primary = sentStops[0]?.city ?? heldCities[0] ?? -1;
+    if (primary >= 0 && cities[primary]?.[2]) {
+      select.value = String(primary);
+      tickets.forEach((button, i) =>
+        button.setAttribute("aria-pressed", String(locations[i] === primary)),
+      );
+      updateCargoLabel();
+    }
+
+    const done = atlas.dispatch({
+      sentStops: sentStops.slice(0, 4),
+      heldCities,
+      summaryText,
+      summaryTone: sentCount > 0 ? "ok" : "alert",
+    });
+    syncMotionButton();
+    await done;
+    syncMotionButton();
   }
-  return { sync, fly };
+  return { sync, playDispatch, fly: (sent) => playDispatch(sent, []) };
 }

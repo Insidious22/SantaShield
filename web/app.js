@@ -53,6 +53,10 @@ const icons = {
   alarm: '<path d="m12 3 10 17H2ZM12 9v4m0 3v.2"/>',
   demo: '<path d="M8 3h8m-6 0v6L4 19q-1 2 1 2h14q2 0 1-2L14 9V3M7 14h10"/>',
   trash: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',
+  gear: '<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>',
+  pause: '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
+  play: '<path d="M7 5.5v13l11-6.5Z"/>',
+  center: '<circle cx="12" cy="12" r="5.5"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3"/>',
 };
 const icon = (name) =>
   `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`;
@@ -283,10 +287,10 @@ async function load() {
   $("status-pill").className = "status-pill " + (count ? "alert" : "ok");
   $("status-text").textContent = count
     ? countLabel(count, "diferencia")
-    : "Datos íntegros";
+    : `${number(audit.matching)} / ${number(audit.expected)} íntegras`;
   $("status-pill").title = count
     ? breakdown(audit.issues) + " · Ver integridad"
-    : "Verificado a las " + stamp;
+    : "Integridad verificada a las " + stamp;
   $("health").classList.toggle("alert", !!count);
   $("health").innerHTML = icon("clock") + "Verificado a las " + stamp;
   trackIncidents();
@@ -524,20 +528,23 @@ function renderDetail() {
 
 function sceneNote() {
   const note = $("scene-note");
-  const count = (state) =>
-    data.filter((row) => row.estado_entrega === state).length;
   const held = audit.ready.filter((id) => issues.has(id)).length;
   const tree = audit.merkle;
+  // Evitar repetir estadísticas que ya aparecen justo debajo en las tarjetas.
+  if (section === "solicitudes" || (section === "despacho" && !held)) {
+    note.hidden = true;
+    note.textContent = "";
+    return;
+  }
+  note.hidden = false;
   const text =
-    section === "solicitudes"
-      ? `${number(data.length)} cartas · ${number(count("Pendiente"))} pendientes · ${number(count("Listo para envio"))} listas para envío`
-      : section === "despacho"
-        ? `${number(audit.ready.length)} listas para envío · ${held ? countLabel(held, "se retendría", "se retendrían") : "todas pasan la verificación"}`
-        : !tree
-          ? "Estrella gris · verificación pendiente"
-          : tree.match
-            ? "Estrella dorada · las raíces de Merkle coinciden"
-            : `Estrella roja · ${countLabel(tree.different.length, "carta no coincide", "cartas no coinciden")}`;
+    section === "despacho"
+      ? `${countLabel(held, "pedido listo se retendría", "pedidos listos se retendrían")}`
+      : !tree
+        ? "Verificación de Merkle pendiente"
+        : tree.match
+          ? "Estrella dorada · raíces de Merkle coinciden"
+          : `Estrella roja · ${countLabel(tree.different.length, "carta no coincide", "cartas no coinciden")}`;
   const [first, ...rest] = text.split(" · ");
   note.innerHTML =
     escape(first) +
@@ -616,6 +623,7 @@ function trackChanges() {
 function changeLog() {
   const log = store.get(changeKey, []);
   if (!log.length) return "";
+  const openCount = log.filter((entry) => !entry.restoredAt).length;
   const rows = log
     .slice(0, 10)
     .flatMap((entry) =>
@@ -635,15 +643,15 @@ function changeLog() {
       ),
     )
     .join("");
-  return `<section class="change-log">
-    <div class="log-head"><small>Registro antes / después</small>
-      <h3>Qué cambió en cada carta</h3>
-      <p>Antes = versión autorizada en la referencia. Después = lo que quedó en la tabla operativa. Se guarda en este navegador.</p></div>
-    <div class="log-table"><table>
-      <thead><tr><th>Detectado</th><th>Carta</th><th>Campo</th><th>Antes</th><th>Después</th><th>Estado</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table></div>
-  </section>`;
+  return `<details class="fold change-log"${openCount ? " open" : ""}>
+    <summary><span class="fold-title">Registro antes / después</span><span class="fold-meta">${countLabel(log.length, "cambio", "cambios")}</span></summary>
+    <div class="fold-body">
+      <div class="log-table"><table>
+        <thead><tr><th>Detectado</th><th>Carta</th><th>Campo</th><th>Antes</th><th>Después</th><th>Estado</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+    </div>
+  </details>`;
 }
 
 // Recorrido animado del incidente: de la carta autorizada a su recuperación.
@@ -715,10 +723,7 @@ function incidentFlow() {
   const summary = restored
     ? `Resuelto en ${lasted} · ${countLabel(group.length, "carta afectada", "cartas afectadas")} · 0 pérdidas`
     : `En curso desde las ${detected ? clock(detected) : stamp} · ${countLabel(group.length, "carta afectada", "cartas afectadas")}`;
-  const key = (active ? "a:" : "r:") + (first.detectedAt || "");
-  const play = key !== flowPlayed && !calm.matches;
-  flowPlayed = key;
-  return `<section class="incident-flow ${active ? "alert" : "ok"} ${play ? "play" : "static"}" aria-label="Recorrido del incidente">
+  const bodyHtml = `<section class="incident-flow ${active ? "alert" : "ok"} static" aria-label="Recorrido del incidente">
     <div class="flow-head"><div><small>Recorrido del incidente</small>
       <h3>${active ? "Así se alteraron las cartas" : "Incidente resuelto de principio a fin"}</h3>
       <p class="flow-summary ${active ? "bad" : "ok"}">${summary}</p></div>
@@ -731,6 +736,11 @@ function incidentFlow() {
       )
       .join("")}<span class="flow-token" aria-hidden="true"></span></ol>
   </section>`;
+  if (active) return bodyHtml;
+  return `<details class="fold">
+    <summary><span class="fold-title">Recorrido del último incidente</span><span class="fold-meta">${summary}</span></summary>
+    <div class="fold-body">${bodyHtml}</div>
+  </details>`;
 }
 // Repetir recorrido: vuelve a reproducir la animación sin simular otro incidente.
 document.addEventListener("click", (event) => {
@@ -774,7 +784,10 @@ function merklePanel(tree) {
         ? "Con raíces iguales no hace falta descender: un solo nodo comparado."
         : `Se descendió solo por las ramas distintas: ${number(tree.compared)} nodos comparados de ${number(tree.leaves * 2 - 1)}. Ramas afectadas: ${tree.branches.map((b) => b + 1).join(", ")} de 8. Cartas: ${tree.different.map(escape).join(", ")}.`
     }</p>
-    <ul class="merkle-routes">${routes}</ul>
+    <details class="fold fold-sub"${tree.match ? "" : " open"}>
+      <summary><span class="fold-title">Pruebas por hoja</span><span class="fold-meta">${countLabel(tree.routes.length, "carta verificada", "cartas verificadas")} en el navegador</span></summary>
+      <div class="fold-body"><ul class="merkle-routes">${routes}</ul></div>
+    </details>
   </section>`;
 }
 async function digest(bytes) {
@@ -819,7 +832,7 @@ async function verifyRoutes(board, tree) {
   }
 }
 
-// Tablero de Despacho: cómo funciona el despacho inteligente y qué saldría hoy.
+// Tablero de Despacho: resumen compacto de verificación y envíos.
 function renderDispatchBoard() {
   const board = $("dispatch-board");
   board.hidden = section !== "despacho";
@@ -828,29 +841,20 @@ function renderDispatchBoard() {
   const held = ready.filter((id) => issues.has(id));
   const count = (state) =>
     data.filter((row) => row.estado_entrega === state).length;
-  const step = (n, ico, title, text) =>
-    `<li><span class="step-n">${n}</span><span class="step-icon">${icon(ico)}</span><div><b>${title}</b><p>${text}</p></div></li>`;
-  board.innerHTML = `<ol class="flow" aria-label="Cómo funciona el despacho inteligente">
-      ${step(1, "list", "Seleccionar", `Hasta ${batchLimit} pedidos en estado Listo para envío, tomados de la referencia.`)}
-      ${step(2, "shield", "Verificar", "El servidor compara cada pedido con su versión autorizada antes de enviarlo.")}
-      ${step(3, "truck", "Enviar o retener", "Los pedidos íntegros salen. Los alterados o eliminados se quedan retenidos.")}
-    </ol>
-    <div class="cards">
+  board.innerHTML = `<div class="cards">
       <article class="card">
         <small>Pasan la verificación</small>
         <strong class="good">${counter("ready-ok", ready.length - held.length)}<span class="of"> / ${number(ready.length)}</span></strong>
         <div class="meter ${held.length ? "alert" : ""}"><span style="width:${ready.length ? ((ready.length - held.length) / ready.length) * 100 : 100}%"></span></div>
-        <p>Listos para envío según la referencia protegida</p>
       </article>
       <article class="card">
         <small>Se retendrían</small>
         <strong class="${held.length ? "bad" : ""}">${counter("ready-held", held.length)}</strong>
-        <p>${held.length ? escape(held.slice(0, 4).join(", ") + (held.length > 4 ? "…" : "")) : "Ningún pedido listo tiene diferencias"}</p>
+        <p>${held.length ? escape(held.slice(0, 4).join(", ") + (held.length > 4 ? "…" : "")) : "Sin diferencias"}</p>
       </article>
       <article class="card">
         <small>Enviados · Entregados</small>
         <strong>${counter("sent", count("Enviado"))}<span class="of"> · ${number(count("Entregado"))}</span></strong>
-        <p>Pedidos que ya salieron del taller</p>
       </article>
     </div>
     ${
@@ -864,11 +868,11 @@ function renderDispatchBoard() {
 function renderHistory() {
   const block = $("history");
   const dispatch = section === "despacho";
-  block.hidden = !dispatch && section !== "integridad";
-  if (block.hidden) return;
   const list = store
     .get(historyKey, [])
     .filter((entry) => !dispatch || entry.kind === "dispatched");
+  block.hidden = (!dispatch && section !== "integridad") || (dispatch && !list.length);
+  if (block.hidden) return;
   const when = (iso) => {
     const date = new Date(iso);
     return (
@@ -877,22 +881,29 @@ function renderHistory() {
       clock(date)
     );
   };
-  block.innerHTML = `<div class="tools"><div><h2>${dispatch ? "Últimos despachos" : "Historial de incidentes"}</h2>
-      <p>${dispatch ? "Lotes confirmados desde este navegador: qué salió y qué se retuvo." : "Qué pasó, cuándo y cómo se resolvió. Se guarda en este navegador."}</p></div>
-      ${list.length && !dispatch ? action("clear-history", "Limpiar historial", "", "link") : ""}</div>
-    ${
-      list.length
-        ? `<ol class="timeline">${list
-            .map(
-              (
-                entry,
-              ) => `<li class="${escape(entry.kind)}"><span class="mark" aria-hidden="true"></span>
-              <div><div class="entry-head"><b>${escape(kindLabels[entry.kind] || entry.kind)}</b><time datetime="${escape(entry.at)}">${escape(when(entry.at))}</time></div>
-              <p>${escape(entry.text)}</p></div></li>`,
-            )
-            .join("")}</ol>`
-        : `<p class="history-empty">${dispatch ? "Todavía no se ha despachado ningún lote desde este navegador." : "Todavía no hay incidentes registrados. Usa Simular incidente para generar uno."}</p>`
-    }`;
+  const label = dispatch ? "Últimos despachos" : "Historial de incidentes";
+  const meta = list.length
+    ? countLabel(list.length, "evento", "eventos")
+    : "Sin eventos";
+  block.innerHTML = `<details class="fold fold-panel">
+    <summary><span class="fold-title">${label}</span><span class="fold-meta">${meta}</span></summary>
+    <div class="fold-body">
+      ${list.length && !dispatch ? `<div class="fold-actions">${action("clear-history", "Limpiar historial", "", "link")}</div>` : ""}
+      ${
+        list.length
+          ? `<ol class="timeline">${list
+              .map(
+                (
+                  entry,
+                ) => `<li class="${escape(entry.kind)}"><span class="mark" aria-hidden="true"></span>
+                <div><div class="entry-head"><b>${escape(kindLabels[entry.kind] || entry.kind)}</b><time datetime="${escape(entry.at)}">${escape(when(entry.at))}</time></div>
+                <p>${escape(entry.text)}</p></div></li>`,
+              )
+              .join("")}</ol>`
+          : `<p class="history-empty">Todavía no hay incidentes registrados. Usa Simular incidente para generar uno.</p>`
+      }
+    </div>
+  </details>`;
 }
 
 function rowId(row) {
@@ -1100,19 +1111,20 @@ function renderRows() {
   }
   if (!total) {
     const healthy = empty && section === "integridad";
-    const name = healthy
-      ? "Sin diferencias"
-      : empty && dispatch
-        ? "Sin solicitudes listas para envío"
-        : "Sin resultados";
-    const help = healthy
-      ? "Los registros activos se compararon campo por campo con la referencia protegida."
-      : empty && dispatch
-        ? "En Solicitudes, cambia un pedido a Listo para envío."
-        : "Prueba con otro código, destinatario o país.";
-    $("listing").innerHTML =
-      `<div class="empty"><span class="tile all">${icon(healthy ? "shield" : dispatch ? "truck" : "search")}</span><h3>${name}</h3><p>${help}</p>
-      ${!empty ? action("clear", "Limpiar filtros") : ""}</div>`;
+    if (healthy) {
+      $("listing").innerHTML =
+        `<div class="empty-ok"><span class="ok-badge">${icon("check")}</span><div><b>Sin diferencias</b><p>Los ${number(audit.expected)} registros activos coinciden campo por campo con la referencia protegida.</p></div></div>`;
+    } else {
+      const name =
+        empty && dispatch ? "Sin solicitudes listas para envío" : "Sin resultados";
+      const help =
+        empty && dispatch
+          ? "En Solicitudes, cambia un pedido a Listo para envío."
+          : "Prueba con otro código, destinatario o país.";
+      $("listing").innerHTML =
+        `<div class="empty"><span class="tile all">${icon(dispatch ? "truck" : "search")}</span><h3>${name}</h3><p>${help}</p>
+        ${!empty ? action("clear", "Limpiar filtros") : ""}</div>`;
+    }
   } else {
     const headers =
       section === "integridad"
@@ -1335,34 +1347,36 @@ function confirmBatch(dispatch, ids = Array.from(chosen)) {
         `<div class="${tone}"><small>${title}</small><strong>${number(items.length)}</strong>${
           items.length ? `<ul>${items.join("")}</ul>` : ""
         }</div>`;
-      report(
-        `Despacho · ${countLabel(sent.length, "enviado")} · ${countLabel(held.length, "retenido")}`,
-        `<div class="outcome">
-            ${column(
-              "good",
-              "Enviados",
-              sent.map((id) => `<li><b>${escape(id)}</b></li>`),
-            )}
-            ${column(
-              "bad",
-              "Retenidos",
-              held.map(
-                (h) => `<li><b>${escape(h.id)}</b> · ${escape(h.reason)}</li>`,
-              ),
-            )}
-            ${column(
-              "",
-              "Omitidos",
-              skipped.map(
-                (id) => `<li><b>${escape(id)}</b> · ya no estaba listo</li>`,
-              ),
-            )}
-          </div>` +
-          (held.length
-            ? `<div class="group">${action("inspect", "Revisar integridad", "shield")}</div>`
-            : ""),
-        held.length > 0,
-      );
+      if (section !== "mision") {
+        report(
+          `Despacho · ${countLabel(sent.length, "enviado")} · ${countLabel(held.length, "retenido")}`,
+          `<div class="outcome">
+              ${column(
+                "good",
+                "Enviados",
+                sent.map((id) => `<li><b>${escape(id)}</b></li>`),
+              )}
+              ${column(
+                "bad",
+                "Retenidos",
+                held.map(
+                  (h) => `<li><b>${escape(h.id)}</b> · ${escape(h.reason)}</li>`,
+                ),
+              )}
+              ${column(
+                "",
+                "Omitidos",
+                skipped.map(
+                  (id) => `<li><b>${escape(id)}</b> · ya no estaba listo</li>`,
+                ),
+              )}
+            </div>` +
+            (held.length
+              ? `<div class="group">${action("inspect", "Revisar integridad", "shield")}</div>`
+              : ""),
+          held.length > 0,
+        );
+      }
       remember(
         "dispatched",
         [
@@ -1376,11 +1390,13 @@ function confirmBatch(dispatch, ids = Array.from(chosen)) {
           .join(" · "),
       );
       renderHistory();
-      notify(
-        countLabel(sent.length, "pedido enviado", "pedidos enviados") +
-          (held.length ? " · " + countLabel(held.length, "retenido") : ""),
-        held.length ? "warn" : "ok",
-      );
+      if (section !== "mision") {
+        notify(
+          countLabel(sent.length, "pedido enviado", "pedidos enviados") +
+            (held.length ? " · " + countLabel(held.length, "retenido") : ""),
+          held.length ? "warn" : "ok",
+        );
+      }
     }),
   );
 }
@@ -1679,10 +1695,88 @@ $("logout").onclick = async () => {
   }
 };
 
+function setupAccountMenu() {
+  const trigger = $("account-trigger");
+  const menu = $("account-menu");
+  if (!trigger || !menu) return;
+  const nativePopover = Object.hasOwn(HTMLElement.prototype, "popover");
+  const anchorSupported = CSS.supports("position-area", "block-end");
+
+  function positionFallback() {
+    if (anchorSupported) return;
+    const tr = trigger.getBoundingClientRect();
+    const mr = menu.getBoundingClientRect();
+    const gap = 8;
+    const left = Math.max(
+      12,
+      Math.min(tr.right - mr.width, window.innerWidth - mr.width - 12),
+    );
+    const below = tr.bottom + gap;
+    const top =
+      below + mr.height <= window.innerHeight - 12
+        ? below
+        : Math.max(12, tr.top - mr.height - gap);
+    menu.style.left = left + "px";
+    menu.style.top = top + "px";
+  }
+
+  if (nativePopover) {
+    menu.addEventListener("toggle", (event) => {
+      const open = event.newState === "open";
+      trigger.setAttribute("aria-expanded", String(open));
+      if (open) positionFallback();
+    });
+  } else {
+    let open = false;
+    const setOpen = (next) => {
+      open = next;
+      menu.classList.toggle(":popover-open", open);
+      trigger.setAttribute("aria-expanded", String(open));
+      if (open) positionFallback();
+    };
+    trigger.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setOpen(!open);
+    });
+    document.addEventListener("click", (e) => {
+      if (open && !menu.contains(e.target) && e.target !== trigger) setOpen(false);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (open && e.key === "Escape") {
+        setOpen(false);
+        trigger.focus();
+      }
+    });
+  }
+}
+
+function closeAccountMenu() {
+  const menu = $("account-menu");
+  if (!menu) return;
+  try {
+    if (typeof menu.hidePopover === "function" && menu.matches(":popover-open")) {
+      menu.hidePopover();
+    } else {
+      menu.classList.remove(":popover-open");
+      $("account-trigger")?.setAttribute("aria-expanded", "false");
+    }
+  } catch {}
+}
+
 function setupFullscreen() {
   const button = $("full");
   button.hidden = !document.fullscreenEnabled;
+  const syncLabel = () => {
+    const active = !!document.fullscreenElement;
+    const text = active ? "Salir de pantalla completa" : "Pantalla completa";
+    button.setAttribute("aria-label", text);
+    const label = button.querySelector(".menu-label");
+    if (label) label.textContent = text;
+    const ico = button.querySelector("[data-icon]");
+    if (ico) ico.innerHTML = icon(active ? "collapse" : "expand");
+  };
   button.onclick = async () => {
+    closeAccountMenu();
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
       else await document.documentElement.requestFullscreen();
@@ -1690,12 +1784,15 @@ function setupFullscreen() {
       notify("El navegador no permitió la pantalla completa.", "warn");
     }
   };
-  document.addEventListener("fullscreenchange", () => {
-    const active = !!document.fullscreenElement;
-    button.title = active ? "Salir de pantalla completa" : "Pantalla completa";
-    button.setAttribute("aria-label", button.title);
-    button.innerHTML = icon(active ? "collapse" : "expand");
-  });
+  document.addEventListener("fullscreenchange", syncLabel);
+  syncLabel();
+  const menu = $("account-menu");
+  const hr = menu?.querySelector("hr");
+  const actions = menu?.querySelector(".account-actions");
+  if (hr && actions) {
+    const anyVisible = [...actions.children].some((el) => !el.hidden);
+    hr.hidden = actions.hidden = !anyVisible;
+  }
 }
 
 // Motivo concreto de una retención, tomado de la última verificación.
@@ -1710,7 +1807,12 @@ function heldDetail(entry) {
 }
 async function animateDispatch(sent, held = []) {
   if (!sent.length && !held.length) return;
-  if (section === "mision") window.scrollTo(0, 0);
+  if (section === "mision") {
+    window.scrollTo(0, 0);
+    $("report").hidden = true;
+    void mission.playDispatch(sent, held);
+    return;
+  }
   const items = [
     ...sent.map((id) => ({ id, ok: true })),
     ...held.map((entry) => ({ id: entry.id, ok: false, reason: heldDetail(entry) })),
@@ -1723,7 +1825,7 @@ async function animateDispatch(sent, held = []) {
   }
   if (sent.length && $("ss-atlas").getBoundingClientRect().bottom > 0) {
     // La navegación sigue disponible durante el vuelo.
-    void mission.fly(sent);
+    void mission.playDispatch(sent, held);
   }
 }
 
@@ -1740,7 +1842,8 @@ function executeMission(label, change, step) {
           result.sent.join(", "),
       );
     await load();
-    if (result?.sent) void animateDispatch(result.sent, result.held || []);
+    if (result && (result.sent || result.held))
+      void animateDispatch(result.sent || [], result.held || []);
   });
 }
 
@@ -1838,6 +1941,7 @@ async function start() {
     simulation,
     openCargo,
   });
+  setupAccountMenu();
   setupFullscreen();
   setupSection();
   window.addEventListener("hashchange", () => {

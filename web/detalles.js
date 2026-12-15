@@ -6,15 +6,22 @@
   const quiet = window.matchMedia("(prefers-reduced-motion: reduce)");
   const colors = ["#ffda8a", "#ffffff", "#91e8cc", "#ffad96", "#60c6f2"];
 
-  function burst(x, y, count = 26) {
+  function burst(x, y, count = 12) {
     if (quiet.matches) return;
+    const frag = document.createDocumentFragment();
+    const bits = [];
     for (let i = 0; i < count; i++) {
       const bit = document.createElement("span");
       bit.className = "spark-bit " + ["dot", "star", "strip"][i % 3];
       bit.style.left = x + "px";
       bit.style.top = y + "px";
       bit.style.background = colors[i % colors.length];
-      document.body.appendChild(bit);
+      frag.appendChild(bit);
+      bits.push(bit);
+    }
+    document.body.appendChild(frag);
+    for (let i = 0; i < bits.length; i++) {
+      const bit = bits[i];
       const angle = (Math.PI * 2 * i) / count + Math.random() * 0.5;
       const distance = 80 + Math.random() * 110;
       const dx = Math.cos(angle) * distance;
@@ -35,7 +42,7 @@
             },
           ],
           {
-            duration: 1000 + Math.random() * 500,
+            duration: 950 + Math.random() * 450,
             easing: "cubic-bezier(0.23, 1, 0.32, 1)",
           },
         )
@@ -168,7 +175,7 @@
       } catch {}
     }
     const $ = (selector) => stage.querySelector(selector);
-    const total = 3400;
+    const total = 2400;
     const opts = (extra = {}) => ({ duration: total, fill: "both", easing: "linear", ...extra });
 
     // Punto de impacto: centro de la pantalla, algo por encima de la mitad.
@@ -332,8 +339,11 @@
     if (!stage) return null;
     const r = stage.getBoundingClientRect();
     if (r.bottom < 40 || r.top > innerHeight) return null;
+    const isCompact = Boolean(stage.closest("#desk.compact"));
     return {
-      x: r.left + r.width * (r.width <= 550 ? 0.57 : 0.53),
+      x:
+        r.left +
+        r.width * (isCompact ? (r.width <= 550 ? 0.57 : 0.53) : 0.234),
       y: r.top + r.height * 0.5,
     };
   }
@@ -541,10 +551,10 @@
         box.append(el("span", "control-code", item.id));
         box.style.width = box.style.height = size + "px";
         track.append(box);
-        await wait(i * 480);
+        await wait(i * 320);
         await box.animate(
           [{ transform: `translateX(${start}px)` }, { transform: `translateX(${gateX}px)` }],
-          { duration: 620, easing: "cubic-bezier(0.33, 0, 0.2, 1)", fill: "forwards" },
+          { duration: 460, easing: "cubic-bezier(0.33, 0, 0.2, 1)", fill: "forwards" },
         ).finished;
         gate.classList.remove("ok", "bad");
         void gate.offsetWidth;
@@ -556,11 +566,11 @@
               { transform: `translateX(${gateX}px)`, opacity: 1 },
               { transform: `translateX(${end}px) translateY(-6px) scale(0.7)`, opacity: 0.15 },
             ],
-            { duration: 560, delay: 160, easing: "ease-in", fill: "forwards" },
+            { duration: 420, delay: 110, easing: "ease-in", fill: "forwards" },
           ).finished;
           sled.animate(
-            [{ transform: "translateY(-50%) scale(1)" }, { transform: "translateY(-50%) scale(1.25)" }, { transform: "translateY(-50%) scale(1)" }],
-            { duration: 260, easing: ease },
+            [{ transform: "translateY(-50%) scale(1)" }, { transform: "translateY(-50%) scale(1.2)" }, { transform: "translateY(-50%) scale(1)" }],
+            { duration: 220, easing: ease },
           );
         } else {
           box.classList.add("held");
@@ -572,7 +582,7 @@
           line.append(el("b", "", item.id), document.createTextNode(" · " + item.reason));
           reasons.append(line);
           line.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], {
-            duration: 260,
+            duration: 220,
             fill: "forwards",
           });
           await box.animate(
@@ -581,7 +591,7 @@
               { transform: `translateX(${gateX}px) translateY(-8px) rotate(-6deg)`, offset: 0.3 },
               { transform: `translateX(${dropX}px) translateY(${size + 10}px) rotate(${fallen % 2 ? 14 : -10}deg)` },
             ],
-            { duration: 640, delay: 220, easing: "cubic-bezier(0.5, 0, 0.75, 0)", fill: "forwards" },
+            { duration: 480, delay: 150, easing: "cubic-bezier(0.5, 0, 0.75, 0)", fill: "forwards" },
           ).finished;
         }
       });
@@ -592,8 +602,8 @@
         `${ok} ${ok === 1 ? "sale" : "salen"} en el trineo · ${bad} ${bad === 1 ? "retenido" : "retenidos"}` +
         (extra > 0 ? ` · ${extra} más en el informe` : "");
       result.classList.toggle("bad", bad > 0);
-      result.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, fill: "forwards" });
-      await wait(reasons.children.length ? 1500 : 900);
+      result.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, fill: "forwards" });
+      await wait(reasons.children.length ? 950 : 620);
       await card.animate([{ opacity: 1 }, { opacity: 0, transform: "translate(-50%, -54%) scale(0.98)" }], {
         duration: 280,
         easing: "ease-in",
@@ -826,6 +836,7 @@
     busy = false;
   }
 
-  window.addEventListener("santashield:carta", (event) => route(event.detail));
+  // No interrumpir con overlays largos en ediciones rutinarias; las funciones
+  // siguen disponibles si se invocan manualmente.
   window.SantaShieldEscena = route;
 })();

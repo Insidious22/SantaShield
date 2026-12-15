@@ -338,15 +338,6 @@
             ></a>
           </nav>
           <div class="account">
-            <button
-              id="full"
-              type="button"
-              class="icon"
-              aria-label="Pantalla completa"
-              title="Pantalla completa"
-            >
-              <span data-icon="expand"></span>
-            </button>
             <a
               href="#integridad"
               id="status-pill"
@@ -355,19 +346,47 @@
               ><span class="dot" aria-hidden="true"></span
               ><span id="status-text">Verificando…</span></a
             >
-            <div class="avatar" id="avatar"></div>
-            <div class="identity">
-              <b id="username"></b><small id="role"></small>
-            </div>
             <button
+              id="account-trigger"
               type="button"
-              class="icon"
-              id="logout"
-              aria-label="Cerrar sesión"
-              title="Cerrar sesión"
+              class="icon account-trigger"
+              popovertarget="account-menu"
+              aria-controls="account-menu"
+              aria-expanded="false"
+              aria-label="Ajustes y sesión"
+              title="Ajustes y sesión"
             >
-              <span data-icon="exit"></span>
+              <span data-icon="gear"></span>
             </button>
+            <div id="account-menu" class="account-popover" popover="auto">
+              <div class="account-head">
+                <div class="avatar" id="avatar" aria-hidden="true"></div>
+                <div class="identity">
+                  <b id="username"></b><small id="role"></small>
+                </div>
+              </div>
+              <hr aria-hidden="true" />
+              <div class="account-actions">
+                <button
+                  id="full"
+                  type="button"
+                  class="menu-item"
+                  aria-label="Pantalla completa"
+                >
+                  <span data-icon="expand"></span>
+                  <span class="menu-label">Pantalla completa</span>
+                </button>
+                <button
+                  type="button"
+                  class="menu-item menu-danger"
+                  id="logout"
+                  aria-label="Cerrar sesión"
+                >
+                  <span data-icon="exit"></span>
+                  <span class="menu-label">Cerrar sesión</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </header>
@@ -399,10 +418,6 @@
               </div>
               <p class="scene-note" id="scene-note"></p>
             </div>
-            <div class="count">
-              <div class="cap">Cartas íntegras</div>
-              <div><b>—</b><span> / —</span></div>
-            </div>
             <div class="dest">
               <label for="ss-place" class="cap">Destinos</label
               ><select
@@ -412,13 +427,30 @@
             </div>
             <div class="flight" role="status"></div>
             <div class="move">Arrastra para girar</div>
-            <button
-              class="home"
-              type="button"
-              aria-label="Centrar el árbol y el globo"
-            >
-              Centrar
-            </button>
+            <div class="stage-actions">
+              <button
+                class="stage-icon motion-toggle"
+                type="button"
+                aria-label="Pausar animación"
+                interestfor="tip-motion"
+              >
+                <span data-icon="pause"></span>
+              </button>
+              <div id="tip-motion" class="stage-tip" popover="hint">
+                Pausar animación
+              </div>
+              <button
+                class="stage-icon home"
+                type="button"
+                aria-label="Centrar vista"
+                interestfor="tip-home"
+              >
+                <span data-icon="center"></span>
+              </button>
+              <div id="tip-home" class="stage-tip" popover="hint">
+                Centrar vista
+              </div>
+            </div>
           </div>
           <section class="deck" id="ss-demo">
             <div class="briefing">
@@ -438,49 +470,71 @@
                   Ver carga pendiente
                 </button>
                 <div class="edit" hidden>
-                  <label for="ss-present">Nuevo regalo de Camila</label
+                  <label for="ss-present" class="visually-hidden"
+                    >Nuevo regalo de Camila</label
+                  ><span class="edit-tag" aria-hidden="true">NAV-0001</span
                   ><input
                     id="ss-present"
                     maxlength="32"
                     autocomplete="off"
                     value="Telescopio"
+                    placeholder="Escribe el nuevo regalo…"
                   />
                 </div>
                 <button class="next" type="button">
                   <span>Cargando…</span>
                 </button>
-                <span role="alert" hidden></span>
               </div>
+              <span class="action-error" role="alert" hidden></span>
             </div>
-            <div class="lot" aria-label="Seguir el recorrido de cada carta">
+            <div
+              class="lot"
+              aria-label="Seguir el recorrido de cada carta"
+              hidden
+            >
               <button type="button" class="ticket">
-                <span class="row"><b>Camila</b><small>NAV-0001</small></span
-                ><span class="town">Santiago</span><span class="object"></span
-                ><span class="ticket-state"></span>
+                <span class="ticket-main"
+                  ><span class="row"><b>Camila</b><small>NAV-0001</small></span
+                  ><span class="town">Santiago</span></span
+                ><span class="ticket-meta"
+                  ><span class="object"></span
+                  ><span class="ticket-state"></span
+                ></span>
               </button>
               <button type="button" class="ticket">
-                <span class="row"><b>Leonardo</b><small>NAV-0013</small></span
-                ><span class="town">Río de Janeiro</span
-                ><span class="object"></span><span class="ticket-state"></span>
+                <span class="ticket-main"
+                  ><span class="row"
+                    ><b>Leonardo</b><small>NAV-0013</small></span
+                  ><span class="town">Río de Janeiro</span></span
+                ><span class="ticket-meta"
+                  ><span class="object"></span
+                  ><span class="ticket-state"></span
+                ></span>
               </button>
               <button type="button" class="ticket">
-                <span class="row"><b>Nicolás</b><small>NAV-0014</small></span
-                ><span class="town">Rosario</span><span class="object"></span
-                ><span class="ticket-state"></span>
+                <span class="ticket-main"
+                  ><span class="row"><b>Nicolás</b><small>NAV-0014</small></span
+                  ><span class="town">Rosario</span></span
+                ><span class="ticket-meta"
+                  ><span class="object"></span
+                  ><span class="ticket-state"></span
+                ></span>
               </button>
             </div>
             <div class="footer">
-              <span id="verification"></span
-              ><button type="button" id="sync" data-action="refresh">
-                Verificar ahora</button
-              ><button
-                class="aws"
-                type="button"
-                aria-expanded="false"
-                aria-controls="ss-infra"
-              >
-                <span>Ver AWS</span></button
-              ><a href="#integridad">Integridad ↗</a>
+              <span id="verification"></span>
+              <div class="footer-links">
+                <button type="button" id="sync" data-action="refresh">
+                  Verificar ahora</button
+                ><button
+                  class="aws"
+                  type="button"
+                  aria-expanded="false"
+                  aria-controls="ss-infra"
+                >
+                  <span>Ver AWS</span>
+                </button>
+              </div>
             </div>
           </section>
           <section id="ss-infra" class="deck" hidden>
