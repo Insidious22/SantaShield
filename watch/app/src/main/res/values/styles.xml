@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.SantaShieldWatch" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@drawable/bg_watch</item>
+        <item name="android:colorBackground">#020912</item>
+        <item name="android:textColorPrimary">#EDF6F4</item>
+        <item name="android:textColorSecondary">#9EC0C8</item>
+        <item name="android:windowSwipeToDismiss">true</item>
+    </style>
+</resources>

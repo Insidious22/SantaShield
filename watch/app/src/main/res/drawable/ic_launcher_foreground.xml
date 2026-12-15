@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Halo dorado/cian suave detrás del escudo (zona segura Wear OS 21..87) -->
+    <path android:pathData="M54,20 A34,34 0 1,0 54,88 A34,34 0 1,0 54,20 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="54"
+                android:centerY="52"
+                android:gradientRadius="34"
+                android:type="radial">
+                <item android:color="#4032E0C4" android:offset="0.0" />
+                <item android:color="#0032E0C4" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Escudo principal (mitad derecha brillante) -->
+    <path
+        android:fillColor="#088473"
+        android:pathData="M54,24 L78,33 L78,51 C78,66 68,77 54,84 C40,77 30,66 30,51 L30,33 Z" />
+
+    <!-- Sombra izquierda para volumen 3D -->
+    <path
+        android:fillColor="#065B54"
+        android:pathData="M54,24 L30,33 L30,51 C30,66 40,77 54,84 Z" />
+
+    <!-- Contorno neón cian del escudo -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,24 L78,33 L78,51 C78,66 68,77 54,84 C40,77 30,66 30,51 L30,33 Z"
+        android:strokeColor="#8DF5E2"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.8" />
+
+    <!-- Caja de regalo estilizada dentro del escudo -->
+    <!-- Tapa -->
+    <path
+        android:fillColor="#F2FAF8"
+        android:pathData="M40,47 h28 a1.5,1.5 0 0,1 1.5,1.5 v4.5 a1.5,1.5 0 0,1 -1.5,1.5 h-28 a1.5,1.5 0 0,1 -1.5,-1.5 v-4.5 a1.5,1.5 0 0,1 1.5,-1.5 z" />
+    <!-- Cuerpo -->
+    <path
+        android:fillColor="#D9F2EC"
+        android:pathData="M42,55.5 h24 v13 a2,2 0 0,1 -2,2 h-20 a2,2 0 0,1 -2,-2 z" />
+
+    <!-- Cinta dorada vertical y horizontal -->
+    <path
+        android:fillColor="#FFDA84"
+        android:pathData="M51.8,47 h4.4 v23.5 h-4.4 z" />
+    <path
+        android:fillColor="#F0BC5A"
+        android:pathData="M42,55.5 h24 v2.4 h-24 z" />
+
+    <!-- Lazo dorado neón sobre la tapa -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,47 C52,38 44,39 45.5,44.2 C46.8,47.5 52,47 54,47 C56,38 64,39 62.5,44.2 C61.2,47.5 56,47 54,47 Z"
+        android:strokeColor="#FFE49E"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.4" />
+
+    <!-- Estrella raíz de Merkle (4 puntas doradas sobre el escudo) -->
+    <path
+        android:fillColor="#FFF4CC"
+        android:pathData="M54,28 L55.4,32.6 L60,34 L55.4,35.4 L54,40 L52.6,35.4 L48,34 L52.6,32.6 Z" />
+</vector>

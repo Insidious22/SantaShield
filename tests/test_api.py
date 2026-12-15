@@ -274,3 +274,56 @@ def test_practice_rejects_discrepancies_and_concurrent_changes(monkeypatch):
     assert core.fetch(OPS, C)["regalo"] == {"S": "Carbón"}
     assert core.fetch(REF, C) == core.encode(last)
     assert core.fetch(OPS, A) == core.fetch(REF, A) == core.encode(first)
+
+@pytest.mark.parametrize("mode,count,missing", [
+    ("modify", 1, 0), ("missing", 1, 1), ("mixed", 2, 1), ("mixed", 10, 5)
+])
+def test_local_lab(monkeypatch, mode, count, missing):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    import laboratorio
+    monkeypatch.setattr(laboratorio, "tables", lambda: (OPS, REF))
+    event = {"routeKey": "POST /lab", "requestContext": {"authorizer": {"jwt": {
+        "claims": {"sub": "demo", "cognito:groups": "[admins]"}}}}}
+    assert laboratorio.handler(event, None)["statusCode"] == 403
+    for table in ("local-santashield-ops", "local-santashield-ref"):
+        core.ddb().create_table(TableName=table, BillingMode="PAY_PER_REQUEST",
+            KeySchema=[{"AttributeName": core.ID, "KeyType": "HASH"}],
+            AttributeDefinitions=[{"AttributeName": core.ID, "AttributeType": "S"}])
+    monkeypatch.setenv("OPS_TABLE", "local-santashield-ops")
+    monkeypatch.setenv("REF_TABLE", "local-santashield-ref")
+    monkeypatch.setattr(laboratorio, "tables", core.tables)
+    for i in range(10):
+        create(f"NAV-{i*100+1:04d}")
+    baseline = recovery.audit()["merkle"]["root"]
+    for invalid in (0, 11, True, 1.5):
+        event["body"] = json.dumps({"mode": mode, "count": invalid})
+        assert laboratorio.handler(event, None)["statusCode"] == 400
+    event["body"] = json.dumps({"mode": mode, "count": count})
+    result = laboratorio.handler(event, None)
+    assert result["statusCode"] == 200
+    ids = json.loads(result["body"])["ids"]
+    check = recovery.audit()
+    assert len(check["issues"]) == count
+    assert sum(i["type"] == "missing" for i in check["issues"]) == missing
+    assert check["merkle"]["expectedRoot"] == baseline
+    assert set(check["merkle"]["different"]) == set(ids)
+    recovery.recover(ids)
+    assert recovery.audit()["merkle"]["root"] == baseline
+
+
+def test_external_watcher_reports_availability_and_integrity(monkeypatch, capsys):
+    import monitor
+    monkeypatch.setenv("TARGET_URL", "https://ejemplo")
+    monkeypatch.setenv("MONITOR_TOKEN", "x")
+    answers = {"/api/health": {"ok": True},
+               "/api/internal/integridad": {"diferencias": 2, "coincidencias": 998, "cambios_sospechosos": 2}}
+    monkeypatch.setattr(monitor, "fetch", lambda path, headers=None: answers[path])
+    result = monitor.handler({}, None)
+    assert (result["Disponible"], result["Diferencias"], result["CambiosSospechosos"]) == (1, 2, 2)
+    assert '"Namespace": "SantaShield"' in capsys.readouterr().out
+
+    def down(path, headers=None):
+        raise OSError("sin respuesta")
+    monkeypatch.setattr(monitor, "fetch", down)
+    result = monitor.handler({}, None)
+    assert result["Disponible"] == 0 and "Diferencias" not in result
