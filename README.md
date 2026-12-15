@@ -2,7 +2,7 @@
 
 **BUSWH · E03 · MEGATHLON 2026 · UCSG**
 
-[Abrir el taller en AWS](https://main.d3akdfpjz64a8g.amplifyapp.com/) · [Guion para dos expositores y preguntas de defensa](docs/Defensa.pdf)
+[Abrir el taller en AWS](https://44-219-201-24.sslip.io/) · [Guion para dos expositores y preguntas de defensa](docs/Defensa.pdf)
 
 SantaShield administra destinatarios, regalos y entregas del Polo Norte. Antes de despachar, compara cada pedido con la última versión autorizada. Si falta un registro o cambió un campo, retiene ese pedido y deja continuar los demás. El operador puede ver la diferencia y un administrador puede recuperar los registros afectados sin volver a escribirlos a mano.
 
@@ -23,31 +23,36 @@ Se necesita una cuenta de la aplicación con el rol de administrador o el ensayo
 
 ## Arquitectura desplegada
 
+Sitio en producción: **https://44-219-201-24.sslip.io** (HTTPS con Let's Encrypt, TLS 1.3).
+
 ```mermaid
 flowchart TD
-  Web["Amplify Hosting"] -->|HTML, CSS y JS| Browser["Navegador"]
-  Browser <-->|Inicio de sesión| Pool["Cognito"]
-  Browser -->|HTTPS con token| API["API Gateway · HTTP API"]
-  API -->|Gestión y despacho| G["Lambda de gestión"]
-  API -->|Auditoría y recuperación| R["Lambda de recuperación"]
-  API -->|Simulación administrativa| S["Lambda de ensayo"]
-  G -->|Transacción| O[("DynamoDB · Operativa")]
-  G -->|Transacción| P[("DynamoDB · Referencia")]
-  R -->|Lee y repara| O
-  R -->|Solo lectura y comprobación| P
-  S -->|Solo dos IDs| O
+  User["Navegador y reloj"] -->|Inicio de sesión| Pool["Cognito"]
+  User -->|HTTPS + token JWT| Caddy
+  subgraph LS["Lightsail · Ubuntu 24.04 · 1 GB"]
+    Caddy["Caddy · TLS automático y cabeceras de seguridad"] --> App["FastAPI · web y API"]
+    App -->|rol santa_gestion| DB
+    App -->|rol santa_recuperacion| DB
+    App -->|rol santa_ensayo · RLS 2 IDs| DB
+    App -->|rol santa_monitor · solo lectura| DB
+    DB[("PostgreSQL 16 · catalogo, referencia, operativa, auditoria")]
+  end
+  App -.->|Valida firma JWT| Pool
+  EB["EventBridge · cada minuto"] --> Vigia["Lambda vigía"]
+  Vigia -->|Salud e integridad Merkle| Caddy
+  Vigia --> CW["CloudWatch · métricas y dashboard"]
+  CW --> Alarm["Alarmas · disponibilidad, integridad, cambios sospechosos"]
+  Alarm --> SNS["SNS · correo"]
 ```
 
 | Componente | Qué hace y por qué se usa |
 | --- | --- |
-| Amplify Hosting | Sirve una web estática HTTPS con HTML, CSS y módulos JavaScript nativos. El navegador consume la API y actualiza la vista. |
-| Cognito y API Gateway | El grupo de usuarios admite altas administrativas. La API valida el token antes de invocar Lambda. Los manejadores distinguen operadores de administradores. |
-| Lambda de gestión | Valida el estado y la revisión y confirma cada escritura autorizada en ambas tablas mediante una transacción. La única forma de pasar de Listo para envío a Enviado es el despacho. |
-| DynamoDB | Dos tablas bajo demanda con clave única `id_solicitud`. La referencia conserva la última versión válida o la cancelación de cada ID y tiene recuperación a un punto en el tiempo habilitada. |
-| Lambda de recuperación | Compara las tablas por ID, campos y tipos. Restaura selectivamente y vuelve a leer ambas versiones. No tiene permisos de escritura sobre la referencia. |
-| Lambda de ensayo | Solo permite reproducir el incidente predefinido en dos IDs ficticios. IAM limita las claves que puede tocar en la tabla operativa. |
-| IAM, CloudWatch y S3 | Cada función tiene su propio rol. Los registros de ejecución se conservan siete días. El depósito privado de S3 contiene el código empaquetado del backend. |
-| CloudFormation con AWS SAM | Describe los recursos del taller en [la plantilla](infra/template.yaml). El despliegue publica la web por separado, sin necesitar una conexión con GitHub. |
+| Lightsail | Una instancia de precio fijo (unos 7 USD al mes, 2 TB de transferencia incluidos) con web, API y base de datos. Solo los puertos 80 y 443 están abiertos. No hay SSH: se instala sola al arrancar ([server/setup.sh](server/setup.sh)). Tiene instantáneas diarias automáticas y una copia `pg_dump` diaria. |
+| Caddy | HTTPS con certificado de Let's Encrypt que se renueva solo, redirección de HTTP a HTTPS, HSTS y cabeceras anti-clickjacking. |
+| FastAPI | La API y la web en el mismo origen, sin CORS. Valida el token de Cognito (firma, emisor, cliente y expiración) en cada petición. Limita a 120 peticiones por minuto por IP. |
+| PostgreSQL 16 | Modelo relacional: `pais` 1─N `ciudad` 1─N `solicitud` N─1 `regalo`, y `estado_entrega`. La operativa tiene una FK 1 a 1 hacia la referencia. Cada grupo de rutas usa su propio rol, Row Level Security limita el ensayo a dos IDs y un trigger registra en `auditoria.cambio` quién cambió qué. Ver [docs/modelo-datos.md](docs/modelo-datos.md). |
+| Cognito | Inicio de sesión, grupo `admins` y refresh token de 7 días. Solo un administrador puede crear cuentas. |
+| Lambda vigía, EventBridge, CloudWatch y SNS | Comprueba desde fuera, cada minuto, la disponibilidad, la latencia y la auditoría Merkle (con un rol de solo lectura). Las alarmas avisan por correo. |
 
 ### Qué protege la solución
 
@@ -56,7 +61,7 @@ flowchart TD
 - **Cambios simultáneos.** Las escrituras comprueban el estado observado y la revisión. Si cambian durante la operación, el sistema devuelve un conflicto y se puede verificar de nuevo. Una segunda recuperación de un registro íntegro no lo reescribe.
 - **Datos desconocidos.** Un registro operativo sin referencia se señala para revisión manual. El sistema no lo borra ni lo convierte en válido automáticamente.
 - **Alcance.** Se confía en la referencia y el flujo autorizado. Un dato incorrecto aceptado por ambos requiere revisión externa. La copia histórica de la referencia es un respaldo adicional para investigación y restauración a otra tabla. No se ejecuta automáticamente desde la interfaz.
-- **Árbol de Merkle.** La auditoría calcula dos árboles de Merkle sobre el mismo corte, uno de la tabla operativa y otro de la referencia (SHA-256, JSON canónico, prefijo 0x00 para hojas y 0x01 para nodos). NAV-n ocupa siempre la hoja n-1: 1.024 hojas y 10 niveles. La estrella del árbol 3D es la raíz: dorada si coinciden, roja si difieren y gris si la verificación está pendiente. Integridad muestra ambas raíces, las ramas afectadas y la ruta de cada carta, que el navegador recalcula con Web Crypto. El código está en `api/merkle.py` y sus pruebas en `tests/test_merkle.py`. Las firmas de raíz, DynamoDB Streams y el laboratorio de la [propuesta](docs/propuesta-santashield.md) quedan para la siguiente fase.
+- **Árbol de Merkle.** La auditoría calcula dos árboles de Merkle sobre el mismo corte, uno de la tabla operativa y otro de la referencia (SHA-256, JSON canónico, prefijo 0x00 para hojas y 0x01 para nodos). NAV-n ocupa siempre la hoja n-1: 1.024 hojas y 10 niveles. La estrella del árbol 3D es la raíz: dorada si coinciden, roja si difieren y gris si la verificación está pendiente. Integridad muestra ambas raíces, las ramas afectadas y la ruta de cada carta, que el navegador recalcula con Web Crypto. El código está en `api/merkle.py` y sus pruebas en `tests/test_merkle.py`. Las firmas de raíz y el laboratorio de la [propuesta](docs/propuesta-santashield.md) quedan para la siguiente fase.
 - **Escala.** Los controles generales leen ambas tablas por páginas y no constituyen una instantánea transaccional de todo el conjunto. La web actualiza al iniciar, al verificar y tras escribir. El control de despacho vuelve a comprobar cada pedido. El tamaño actual de 1.000 filas permite mostrar el conjunto en el cliente y procesar hasta 20 pedidos por lote.
 
 ## Ejecutar sin AWS

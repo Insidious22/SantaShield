@@ -1,3 +1,5 @@
+> **Actualizado:** la base de datos ahora es PostgreSQL 16 en Lightsail (ver `server/schema.sql`). El modelo relacional es `pais` 1─N `ciudad` 1─N `solicitud` N─1 `regalo` y `estado_entrega`, con dos esquemas (`referencia` y `operativa`, unidos por una FK 1 a 1), roles por función, RLS y el trigger `auditoria.cambio`. Las secciones sobre DynamoDB que siguen describen la versión anterior.
+
 # Modelo de datos de SantaShield (para la defensa)
 
 ## Las dos tablas y su relación
