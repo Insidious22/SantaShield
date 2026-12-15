@@ -1,0 +1,243 @@
+/* Estilos solo de la página de demostración (gift-demo.html). */
+:root {
+  --ink: #e9f3ee;
+  --muted: #9db8ad;
+  --line: #1f4250;
+  --panel: #0c2530;
+  --teal: #6fd8bd;
+  --gold: #ffda8a;
+  --red: #ff8a70;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--ink);
+  background:
+    radial-gradient(1200px 600px at 20% -10%, #12424a 0%, transparent 60%),
+    radial-gradient(900px 500px at 100% 100%, #1b3a2a 0%, transparent 55%),
+    #071a22;
+}
+
+body[data-bg="light"] {
+  --ink: #1d2b26;
+  --muted: #55665f;
+  --line: #d7dfd8;
+  --panel: #ffffff;
+  color-scheme: light;
+  background: #f4f1ea;
+}
+
+body[data-bg="check"] {
+  --ink: #1d2b26;
+  --muted: #4a5853;
+  --line: #c9d2cc;
+  --panel: rgba(255, 255, 255, 0.86);
+  color-scheme: light;
+  background-color: #e9ecea;
+  background-image:
+    linear-gradient(45deg, #cfd5d1 25%, transparent 25%),
+    linear-gradient(-45deg, #cfd5d1 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #cfd5d1 75%),
+    linear-gradient(-45deg, transparent 75%, #cfd5d1 75%);
+  background-size: 28px 28px;
+  background-position:
+    0 0,
+    0 14px,
+    14px -14px,
+    -14px 0;
+}
+
+.demo {
+  width: min(960px, 100% - 32px);
+  margin: 0 auto;
+  padding: 48px 0 64px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+}
+
+.demo > * {
+  min-width: 0;
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  font:
+    600 12px/1.2 ui-monospace,
+    "Cascadia Mono",
+    monospace;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+body:not([data-bg="dark"]) .eyebrow {
+  color: #9a6b12;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(30px, 5vw, 44px);
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  margin: 0 0 6px;
+  font-size: 18px;
+}
+
+.lead {
+  max-width: 62ch;
+  margin: 10px 0 0;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 20px;
+}
+
+button,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: 11px 18px;
+  font-weight: 600;
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.primary {
+  border: 0;
+  color: #2a1d06;
+  background: linear-gradient(180deg, #ffe2a2, #f2c565);
+  box-shadow: 0 6px 22px rgba(242, 197, 101, 0.28);
+}
+
+.primary:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.check,
+.field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+
+select {
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: 8px 10px;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.card,
+.probe,
+.usage {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  padding: 16px 18px;
+}
+
+.card small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.card strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.probe {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.probe p,
+.note {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+#probe {
+  min-width: 120px;
+  font-variant-numeric: tabular-nums;
+}
+
+pre {
+  margin: 8px 0 12px;
+  padding: 14px 16px;
+  overflow-x: auto;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.28);
+  font:
+    13px/1.55 ui-monospace,
+    "Cascadia Mono",
+    monospace;
+}
+
+body:not([data-bg="dark"]) pre {
+  background: #eef0ec;
+}
+
+code {
+  font-family: ui-monospace, "Cascadia Mono", monospace;
+}
+
+@media (max-width: 720px) {
+  .demo {
+    padding-top: 28px;
+  }
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .probe {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

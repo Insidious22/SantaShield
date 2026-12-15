@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Envoltura de regalo · SantaShield</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="gift-animation.css" />
+    <link rel="stylesheet" href="gift-assets/demo.css" />
+    <script type="module" src="gift-assets/demo.js"></script>
+  </head>
+  <body data-bg="dark">
+    <main class="demo">
+      <header class="intro">
+        <p class="eyebrow">SantaShield · Taller del Polo Norte</p>
+        <h1>Envoltura de regalo</h1>
+        <p class="lead">
+          La caja se arma, el papel la envuelve y la cinta termina en un lazo.
+          La animación dura unos 3 segundos, va sobre la página con fondo
+          transparente y no bloquea los clics.
+        </p>
+      </header>
+
+      <section class="controls" aria-label="Controles de la demostración">
+        <button id="play" class="primary" type="button">
+          Reproducir animación
+        </button>
+        <label class="check">
+          <input id="loop" type="checkbox" /> Repetir en bucle
+        </label>
+        <label class="field">
+          Fondo
+          <select id="bg">
+            <option value="dark">Oscuro (como la app)</option>
+            <option value="light">Claro</option>
+            <option value="check">Cuadrícula de transparencia</option>
+          </select>
+        </label>
+      </section>
+
+      <section class="cards" aria-live="polite">
+        <article class="card">
+          <small>Estado</small><strong id="state">Lista</strong>
+        </article>
+        <article class="card">
+          <small>Duración medida</small><strong id="duration">—</strong>
+        </article>
+        <article class="card">
+          <small>Fotogramas</small><strong id="frames">—</strong>
+        </article>
+        <article class="card">
+          <small>Capas WebGL activas</small><strong id="layers">0</strong>
+        </article>
+      </section>
+
+      <section class="probe">
+        <div>
+          <h2>¿Bloquea la interfaz?</h2>
+          <p>
+            Pulsa este botón mientras se reproduce: el contador debe seguir
+            subiendo.
+          </p>
+        </div>
+        <button id="probe" type="button">
+          Clics: <span id="clicks">0</span>
+        </button>
+      </section>
+
+      <section class="usage">
+        <h2>Uso</h2>
+        <pre><code>import { playGiftAnimation } from "./gift-animation.js";
+
+await playGiftAnimation();           // ≈ 2,9 s
+await playGiftAnimation({ duration: 2400 });</code></pre>
+        <p class="note">
+          Para revisar un instante concreto abre esta página con
+          <code>?t=1.4</code> (segundos de la coreografía).
+        </p>
+      </section>
+    </main>
+  </body>
+</html>
